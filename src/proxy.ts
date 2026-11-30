@@ -33,7 +33,8 @@ export async function proxy(request: NextRequest) {
     to.search = `?next=${encodeURIComponent(path)}`;
     return redirectWithSession(to, response);
   }
-  if (user && AUTH_PAGES.includes(path)) {
+  const stayOnSite = request.nextUrl.searchParams.get("site") === "1";
+  if (user && (AUTH_PAGES.includes(path) || (path === "/" && !stayOnSite))) {
     const to = request.nextUrl.clone();
     to.pathname = "/today";
     to.search = "";

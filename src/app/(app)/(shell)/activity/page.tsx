@@ -34,7 +34,7 @@ export default function ActivityPage() {
 
   return (
     <div>
-      <PageHeader title="Activity" description="Cardio, steps, sleep, and recovery — the work outside the gym that makes the plan work." />
+      <PageHeader title="Activity" description="Cardio, steps, sleep, and recovery. The work outside the gym that makes the plan work." />
 
       {HEALTH_SYNC_UI && !nativePlatform && (
         <Card className="mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -108,7 +108,7 @@ export default function ActivityPage() {
         </Card>
 
         <Card id="recovery" className="scroll-mt-24 p-5 sm:p-6">
-          <SectionTitle title="Recovery check-in" description="Ten seconds, once a day. Used to suggest how hard to push — not to diagnose anything." action={<HeartPulse className="size-4 text-honey" />} />
+          <SectionTitle title="Recovery check-in" description="Ten seconds, once a day. Used to suggest how hard to push, not to diagnose anything." action={<HeartPulse className="size-4 text-honey" />} />
           <div className="mb-5 flex items-end gap-1.5">
             {readinessDays.map((s, i) => (
               <div key={i} className="flex flex-1 flex-col items-center gap-1">

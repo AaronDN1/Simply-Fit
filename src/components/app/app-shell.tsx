@@ -37,7 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     await signOut();
-    router.replace("/login");
+    router.replace("/");
     router.refresh();
   }
 
@@ -59,9 +59,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {showAdmin && <SideLink href="/admin" label="Admin" icon={Shield} active={active("/admin")} />}
         </nav>
         <div className="mt-auto">
+          <Link href="/?site=1" className="mb-3 block px-2 text-[12px] text-muted hover:text-ink">
+            About Simply Fit
+          </Link>
           <ThemeSwitch className="mb-3" />
           {mode === "demo" && (
-            <p className="mb-3 rounded-xl bg-honey-soft px-3 py-2 text-[12px] leading-snug text-honey">Local demo — data stays in this browser.</p>
+            <p className="mb-3 rounded-xl bg-honey-soft px-3 py-2 text-[12px] leading-snug text-honey">Local demo. Data stays in this browser.</p>
           )}
           <div className="flex items-center gap-2.5 rounded-xl px-2 py-2">
             <span className="grid size-8 place-items-center rounded-full bg-accent-soft text-[13px] font-semibold text-accent-strong">

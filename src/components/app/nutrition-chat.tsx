@@ -152,7 +152,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
         <p className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <Sparkles className="size-4 text-accent" /> Log with a sentence
+          <Sparkles className="size-4 text-accent" /> AI logs the meal
         </p>
         {messages.length > 0 && (
           <button onClick={reset} className="flex items-center gap-1 text-[13px] text-muted hover:text-ink">
@@ -164,7 +164,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
       <div ref={scroller} className="min-h-[220px] flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:max-h-[460px] sm:px-5">
         {empty && (
           <div className="py-4">
-            <p className="text-[15px] text-ink-soft">Tell me what you ate, like you'd text a friend. I'll ask if anything's unclear, then you confirm before it's logged.</p>
+            <p className="text-[15px] text-ink-soft">Tell me what you ate, the way you'd text a friend. I'll estimate the numbers and only ask if something's unclear. You confirm before it's logged.</p>
             <div className="mt-4 flex flex-col items-start gap-2">
               {SUGGESTIONS.map((s) => (
                 <button key={s} onClick={() => send(s)} className="rounded-full border border-line bg-canvas px-3.5 py-1.5 text-left text-[13px] text-ink-soft transition-colors hover:border-line-strong hover:text-ink">

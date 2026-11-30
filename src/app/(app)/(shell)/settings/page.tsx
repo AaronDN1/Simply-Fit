@@ -211,15 +211,20 @@ export default function SettingsPage() {
                 );
               })}
             </div>
-            <Button
-              variant="ghost"
-              onClick={async () => {
-                await signOut();
-                router.replace("/login");
-              }}
-            >
-              <LogOut className="size-4" /> Sign out
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                onClick={async () => {
+                  await signOut();
+                  router.replace("/");
+                }}
+              >
+                <LogOut className="size-4" /> Sign out
+              </Button>
+              <Link href="/?site=1" className="text-[13px] text-muted hover:text-ink">
+                About Simply Fit
+              </Link>
+            </div>
           </div>
         </Section>
 
@@ -410,7 +415,7 @@ function HealthHelp({ platform }: { platform: HealthPlatform | null }) {
   return (
     <div className="space-y-4 text-[14px] leading-relaxed text-ink-soft">
       <p>
-        {PLATFORM_LABEL[platform]} data lives on your {apple ? "iPhone" : "Android phone"}, so it has to be shared from there — web browsers can't read it directly.
+        {PLATFORM_LABEL[platform]} data lives on your {apple ? "iPhone" : "Android phone"}, so it has to be shared from there. Web browsers can't read it directly.
       </p>
       <ol className="space-y-2.5">
         <li className="flex gap-3">

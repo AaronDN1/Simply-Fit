@@ -9,8 +9,8 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "sw
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Simply Fit — Plan less. Do more.", template: "%s · Simply Fit" },
-  description: "One clear plan for your food, training, activity, recovery, and goals.",
+  title: { default: "Simply Fit | Plan less. Do more.", template: "%s · Simply Fit" },
+  description: "AI builds your food, training, and recovery plan, then handles the daily math so you can just do the work.",
   applicationName: "Simply Fit",
 };
 

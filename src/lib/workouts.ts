@@ -154,7 +154,7 @@ const LAYOUTS: Record<number, (keyof typeof TEMPLATES | null)[]> = {
 };
 
 export function restDay(): WorkoutDay {
-  return { id: uid(), name: "Rest", focus: "Recover — an easy walk counts", isRest: true, exercises: [] };
+  return { id: uid(), name: "Rest", focus: "Recover. An easy walk counts.", isRest: true, exercises: [] };
 }
 
 export function buildDay(key: keyof typeof TEMPLATES, equipment: EquipmentAccess, style: TrainingStyle): WorkoutDay {
@@ -265,8 +265,8 @@ export function suggestLoad(logs: WorkoutLog[], planned: PlannedExercise): { wei
   const last = hist[hist.length - 1];
   if (!last) return { weightKg: planned.weightKg, hint: planned.weightKg ? "Planned load" : "Pick a weight you could lift ~2 more reps with" };
   const { weightKg, reps } = last.topSet;
-  if (reps >= planned.repsMax) return { weightKg: weightKg * 1.025 + 1, hint: `Hit ${reps} reps last time — add a little weight` };
-  return { weightKg, hint: `Last: ${reps} reps — aim for ${Math.min(reps + 1, planned.repsMax)}` };
+  if (reps >= planned.repsMax) return { weightKg: weightKg * 1.025 + 1, hint: `Hit ${reps} reps last time. Add a little weight.` };
+  return { weightKg, hint: `Last time: ${reps} reps. Aim for ${Math.min(reps + 1, planned.repsMax)}.` };
 }
 
 export function emptySets(day: WorkoutDay, logs: WorkoutLog[]): SetLog[] {

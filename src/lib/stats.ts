@@ -188,7 +188,7 @@ export function weeklyReview(
     title: "What went well",
     body: wins.length
       ? `${capitalize(wins.join(", "))}. That's the kind of consistency that compounds.`
-      : "This week was light on logged data — that's okay. Logging even a few meals and one workout next week will make the picture clearer.",
+      : "This week was light on logged data. That's okay. Logging even a few meals and one workout next week will make the picture clearer.",
   });
 
   if (trend != null && plan) {
@@ -205,7 +205,7 @@ export function weeklyReview(
 
   const focus: string[] = [];
   if (plan && n.logged >= 3 && n.proteinHit < 4) focus.push(`build meals around a protein source to reach ${plan.proteinG} g more often`);
-  if (w.scheduled && w.completed < w.scheduled) focus.push(`protect ${w.scheduled - w.completed === 1 ? "one more" : "a couple more"} training session${w.scheduled - w.completed === 1 ? "" : "s"} — shorter workouts still count`);
+  if (w.scheduled && w.completed < w.scheduled) focus.push(`protect ${w.scheduled - w.completed === 1 ? "one more" : "a couple more"} training session${w.scheduled - w.completed === 1 ? "" : "s"}. Shorter workouts still count`);
   if (plan && sleep && sleep < plan.sleepTargetHours - 0.5) focus.push(`move bedtime 20–30 minutes earlier`);
   if (plan && steps && steps < plan.levers.stepTarget * 0.8) focus.push(`add a 10-minute walk after one meal a day`);
   lines.push({

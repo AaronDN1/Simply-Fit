@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "motion/react";
 import { Activity, ArrowRight, Check, Dumbbell, Footprints, HeartPulse, Moon, Scale, Sparkles, Timer } from "lucide-react";
 import { BillingAssurance, PlanCards, startPlan, useViewerPlan } from "@/components/billing/plan-cards";
+import { LandingPrimaryCta, useLandingSession } from "@/components/landing/auth-action";
 import { ButtonLink } from "@/components/ui/button";
 import { Slider } from "@/components/ui/field";
 import { MiniBars, Sparkline } from "@/components/ui/data";
@@ -43,14 +44,14 @@ function SectionHead({ kicker, title, body }: { kicker: string; title: React.Rea
 
 export function HowItWorks() {
   const steps = [
-    { n: "01", title: "Tell us about your real life", body: "Your schedule, training, steps, sleep, food preferences, and what you're working toward. Skip anything that doesn't apply." },
-    { n: "02", title: "Get one clear plan", body: "Calories, macros, training days, cardio, steps, and sleep — calculated for you, with a plain-language reason for each." },
-    { n: "03", title: "Just do today", body: "Open the app and see what matters right now. Log a meal in a sentence, tick off sets, and let the plan adapt." },
+    { n: "01", title: "Tell us how you actually live", body: "Schedule, training, steps, sleep, food, and the goal you're working toward. Skip anything that doesn't apply. AI works with what you give it." },
+    { n: "02", title: "AI builds one clear plan", body: "Calories, macros, training days, cardio, steps, and sleep. Calculated for you, with a plain reason for each number." },
+    { n: "03", title: "You just do today", body: "Open the app and see what matters right now. Type a meal in a sentence. AI handles the numbers. You tick off the sets." },
   ];
   return (
     <section id="how-it-works" className="scroll-mt-20 px-5 py-24 sm:px-8 sm:py-32">
       <div className="mx-auto max-w-6xl">
-        <SectionHead kicker="How it works" title={<>Three steps. Then it's just your day.</>} body="Simply Fit does the planning math so you don't have to — and explains it, so you always know why." />
+        <SectionHead kicker="How it works" title={<>Three steps. Then it's just your day.</>} body="You answer a few questions. AI does the planning math, then explains it in plain language so you always know why." />
         <div className="mt-14 grid gap-px overflow-hidden rounded-[28px] border border-line bg-line md:grid-cols-3">
           {steps.map((s, i) => (
             <Reveal key={s.n} delay={i * 0.08} className="bg-surface p-7 sm:p-8">
@@ -85,8 +86,8 @@ export function PlansSection() {
       : extraSteps > 0 && extraFood > 0
         ? `${extraSteps.toLocaleString()} more steps a day covers ~${atPace.calorieTarget - base.calorieTarget} of those extra calories.`
         : extraSteps > 0
-          ? `More steps means faster progress at the same food — or ~${atPace.calorieTarget - base.calorieTarget} more calories at the same pace.`
-          : `More food is fine — it just slows the pace. Add ~${Math.round((extraFood / (EXAMPLE_INTAKE.weightKg * 0.5)) * 1000 / 500) * 500} steps a day to keep it.`;
+          ? `More steps means faster progress at the same food, or about ${atPace.calorieTarget - base.calorieTarget} more calories at the same pace.`
+          : `More food is fine. It just slows the pace. Add about ${Math.round((extraFood / (EXAMPLE_INTAKE.weightKg * 0.5)) * 1000 / 500) * 500} steps a day to keep it.`;
 
   return (
     <section className="px-5 py-24 sm:px-8 sm:py-32">
@@ -94,7 +95,7 @@ export function PlansSection() {
         <SectionHead
           kicker="Personalized plans"
           title={<>A plan built around your life, not a template.</>}
-          body="Want more food? Fewer cardio sessions? A gentler pace? Move a slider and Simply Fit shows exactly what changes — in plain language, with no math required."
+          body="Want more food? Less cardio? A gentler pace? Move a slider. AI shows exactly what changes, in plain language. You don't do the math."
         />
         <Reveal delay={0.1}>
           <div className="rounded-[28px] border border-line bg-surface p-6 shadow-[var(--shadow-lift)] sm:p-8">
@@ -161,7 +162,7 @@ export function NutritionSection() {
           <SectionHead
             kicker="AI nutrition logging"
             title={<>Log meals the way you'd text a friend.</>}
-            body="Type what you ate. Simply Fit asks only what it needs — cooked or raw, oil or sauce — then shows the estimate for you to confirm. No barcode hunting, no searching through 40 versions of “chicken.”"
+            body="Type what you ate. AI asks only what it needs, like cooked or raw, oil or sauce, then shows the estimate for you to confirm. No barcode hunting. No scrolling through forty versions of chicken."
           />
         </div>
         <div ref={ref} className="rounded-[28px] border border-line bg-canvas p-4 sm:p-6 lg:order-1">
@@ -235,7 +236,7 @@ export function DashboardSection() {
         <SectionHead
           kicker="One dashboard"
           title={<>Training, cardio, steps, sleep, and weight. Finally together.</>}
-          body="Each part of your health affects the others. Seeing them in one calm view makes it obvious what to adjust — and what's already working."
+          body="Food, training, steps, sleep, and weight all pull on each other. AI puts them in one calm view, so you can see what to adjust and what's already working."
         />
         <Reveal delay={0.1} className="mt-12">
           <div className="overflow-hidden rounded-[28px] border border-line bg-surface">
@@ -275,7 +276,7 @@ export function ProgressSection() {
         <SectionHead
           kicker="Progress"
           title={<>Progress you can read in ten seconds.</>}
-          body="Daily weight bounces around. Simply Fit shows the rolling trend, the habits behind it, and a short weekly review in plain language — never a wall of charts."
+          body="Daily weight bounces around. AI shows the rolling trend, the habits behind it, and a short weekly review in plain language. No wall of charts."
         />
         <Reveal delay={0.1}>
           <div className="rounded-[28px] border border-line bg-canvas p-6 sm:p-8">
@@ -312,7 +313,7 @@ export function HealthSection() {
         <SectionHead
           kicker="Activity, logged simply"
           title={<>Steps, sleep, and cardio, in the same place.</>}
-          body="Log them in a few taps. Steps, sleep, cardio, and weight sit next to your plan, and you type the numbers yourself."
+          body="Log them in a few taps. Steps, sleep, cardio, and weight sit next to the plan AI built for you. You type the numbers yourself."
         />
         <Reveal delay={0.1}>
           <div className="mx-auto w-full max-w-sm rounded-[36px] border border-line bg-surface p-3 shadow-[var(--shadow-lift)]">
@@ -383,8 +384,8 @@ export function PricingSection() {
       <div className="mx-auto max-w-6xl">
         <SectionHead
           kicker="Pricing"
-          title={<>Start free. Pay when the AI becomes the habit.</>}
-          body="The plan, the log, and your history stay on every account. A new Paid or Unlimited subscription starts with an account, then opens Stripe."
+          title={<>Start free. Upgrade when you want AI in the day.</>}
+          body="Your plan, your log, and your history stay on every account. Paid and Unlimited are for when you want AI estimating meals, reading photos, and drafting your training."
         />
         <div className="mt-12">
           <PlanCards layout="marketing" current={viewer.tier} subscriber={viewer.subscriber} busy={busy} onChoose={choose} />
@@ -399,6 +400,7 @@ export function PricingSection() {
 /* ---------------- Final CTA ---------------- */
 
 export function FinalCta() {
+  const signedIn = useLandingSession();
   return (
     <section className="px-5 pb-16 pt-8 sm:px-8 sm:pb-24">
       <Reveal className="mx-auto max-w-6xl">
@@ -414,15 +416,23 @@ export function FinalCta() {
             <br className="hidden sm:block" /> questions away.
           </h2>
           <p className="relative mx-auto mt-5 max-w-md text-[17px] text-chalk-dim">
-            Create a free account, answer what's relevant, and get a clear plan for food, training, activity, and recovery in about three minutes.
+            {signedIn
+              ? "Your plan is already waiting. Open Today and let AI take the next step with you."
+              : "Create a free account, answer what's relevant, and AI hands you a clear plan for food, training, activity, and recovery in about three minutes."}
           </p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-3">
-            <ButtonLink href="/signup" size="lg" className="bg-chalk text-iron hover:bg-white">
-              Build My Plan <ArrowRight className="size-4" />
-            </ButtonLink>
+            {signedIn ? (
+              <LandingPrimaryCta size="lg" className="bg-chalk text-iron hover:bg-white" />
+            ) : (
+              <ButtonLink href="/signup" size="lg" className="bg-chalk text-iron hover:bg-white">
+                Build My Plan <ArrowRight className="size-4" />
+              </ButtonLink>
+            )}
+            {!signedIn && (
             <ButtonLink href="/login" size="lg" variant="ghost" className="text-chalk hover:bg-white/10">
               I have an account
             </ButtonLink>
+            )}
           </div>
         </div>
       </Reveal>

@@ -109,8 +109,8 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
         {paidPlan
           ? `Create your account first. Checkout for ${paidPlan === "paid" ? "Paid" : "Unlimited"} opens after that.`
             : mode === "signup"
-              ? "Create an account — it takes about three minutes to get your plan."
-              : "Sign in to see what's on for today."}
+              ? "About three minutes. AI builds the plan from your real life, so you don't have to."
+              : "Sign in and pick up today's plan."}
       </p>
 
       {mode === "signup" && (

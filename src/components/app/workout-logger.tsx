@@ -144,7 +144,7 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
         </Ring>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-semibold tracking-tight">{log.dayName}</p>
-          <p className="truncate text-[13px] text-muted">{nextSet ? `Next: ${nextSet.exerciseName}, set ${nextSet.setIndex + 1}` : "All sets done — finish when ready"}</p>
+          <p className="truncate text-[13px] text-muted">{nextSet ? `Next: ${nextSet.exerciseName}, set ${nextSet.setIndex + 1}` : "All sets done. Finish when you're ready."}</p>
         </div>
         <div className="hidden text-right sm:block">
           <p className="text-[12px] text-muted">Volume</p>
@@ -372,7 +372,7 @@ function CompletedCard({ log, celebrate, units, onReopen, history }: { log: Work
           >
             <Check className="size-7" strokeWidth={3} />
           </motion.div>
-          <h2 className="mt-4 font-display text-[34px] leading-tight">{log.dayName} — done.</h2>
+          <h2 className="mt-4 font-display text-[34px] leading-tight">{log.dayName} is done.</h2>
           <p className="mt-1 text-[15px] text-chalk-dim">That's another session in the bank.</p>
         </div>
         <div className="grid grid-cols-3 divide-x divide-line">

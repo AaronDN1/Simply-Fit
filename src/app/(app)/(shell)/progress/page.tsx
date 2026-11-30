@@ -97,7 +97,7 @@ export default function ProgressPage() {
                   />
                 </>
               ) : (
-                <p className="text-[14px] text-muted">Your recent trend is moving away from your goal. That's common for a week or two — keep logging and we'll update this.</p>
+                <p className="text-[14px] text-muted">Your recent trend is moving away from your goal. That's common for a week or two. Keep logging and we'll update this.</p>
               )
             ) : (
               <p className="text-[14px] text-muted">Add a goal weight in your plan settings to see a projection.</p>

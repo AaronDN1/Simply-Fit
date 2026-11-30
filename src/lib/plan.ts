@@ -194,7 +194,7 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
   if (target < MIN_CALORIES) {
     target = MIN_CALORIES;
     weeklyRateKg = ((target - maintenance) * 7) / KCAL_PER_KG;
-    warnings.push(`Calories stay at ${MIN_CALORIES.toLocaleString()} — the lowest available — so the pace matches that intake.`);
+    warnings.push(`Calories stay at ${MIN_CALORIES.toLocaleString()}, the lowest available, so the pace matches that intake.`);
   } else if (target > MAX_CALORIES) {
     target = MAX_CALORIES;
     weeklyRateKg = ((target - maintenance) * 7) / KCAL_PER_KG;
@@ -221,7 +221,7 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
   const recovery: string[] = [];
   if (levers.liftingDays >= 6) recovery.push("Keep at least one full rest day each week; it's when strength gains consolidate.");
   else recovery.push(`${7 - levers.liftingDays} rest or easy-movement days are built into your week.`);
-  recovery.push(`Aim for ${sleepTargetHours} hours of sleep — it's the cheapest recovery tool you have.`);
+  recovery.push(`Aim for ${sleepTargetHours} hours of sleep. It's the cheapest recovery tool you have.`);
   if (levers.weeklyRateKg < -0.005 * intake.weightKg)
     recovery.push("In a steeper deficit, keep most sets 1–3 reps shy of failure and take a lighter week if energy dips for several days.");
   else recovery.push("Train most sets 1–3 reps from failure; save all-out efforts for the last set of a lift.");
@@ -231,19 +231,19 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
   const fmtW = (kg: number) => `${Math.abs(displayWeight(kg, units, 2))} ${units.weight}`;
   const explanation: string[] = [];
   explanation.push(
-    `Your body uses roughly ${round(maintenance, 10).toLocaleString()} calories a day at this activity level — about ${round(breakdown.baseline, 10).toLocaleString()} just to run, plus ${round(breakdown.steps + breakdown.lifting + breakdown.cardio + breakdown.lifestyle, 10).toLocaleString()} from steps, training, and daily life.`
+    `Your body uses roughly ${round(maintenance, 10).toLocaleString()} calories a day at this activity level. About ${round(breakdown.baseline, 10).toLocaleString()} of that just keeps you running, plus ${round(breakdown.steps + breakdown.lifting + breakdown.cardio + breakdown.lifestyle, 10).toLocaleString()} from steps, training, and daily life.`
   );
   if (levers.weeklyRateKg < -0.01)
     explanation.push(
       exceedsRecommendedLoss(levers.weeklyRateKg, units)
-        ? `Eating ${target.toLocaleString()} creates a ~${round(maintenance - target, 10)} calorie daily gap, about ${fmtW(levers.weeklyRateKg)} per week — faster than the ${recommendedLossLabel(units)} a week we recommend.`
+        ? `Eating ${target.toLocaleString()} creates about a ${round(maintenance - target, 10)} calorie daily gap, roughly ${fmtW(levers.weeklyRateKg)} per week. That's faster than the ${recommendedLossLabel(units)} a week we recommend.`
         : `Eating ${target.toLocaleString()} creates a ~${round(maintenance - target, 10)} calorie daily gap, which works out to about ${fmtW(levers.weeklyRateKg)} per week. That pace is sustainable and protects muscle.`
     );
   else if (levers.weeklyRateKg > 0.01)
     explanation.push(
       exceedsRecommendedGain(levers.weeklyRateKg, intake, units)
-        ? `Eating ${target.toLocaleString()} gives a ~${round(target - maintenance, 10)} calorie surplus — about ${fmtW(levers.weeklyRateKg)} per week, faster than the ${recommendedGainLabel(intake, units)} a week we recommend.`
-        : `Eating ${target.toLocaleString()} gives a ~${round(target - maintenance, 10)} calorie surplus — about ${fmtW(levers.weeklyRateKg)} per week, which favors muscle over fat gain.`
+        ? `Eating ${target.toLocaleString()} gives about a ${round(target - maintenance, 10)} calorie surplus, roughly ${fmtW(levers.weeklyRateKg)} per week. That's faster than the ${recommendedGainLabel(intake, units)} a week we recommend.`
+        : `Eating ${target.toLocaleString()} gives about a ${round(target - maintenance, 10)} calorie surplus, roughly ${fmtW(levers.weeklyRateKg)} per week. That pace favors muscle over fat gain.`
     );
   else explanation.push(`Eating close to maintenance keeps your weight stable while training drives the changes.`);
   explanation.push(
@@ -332,6 +332,6 @@ export function readinessAdvice(score: number) {
   return {
     label: "Take it easier",
     tone: "low" as const,
-    advice: "Consider a lighter session — fewer sets, lower loads, or an easy walk instead. Rest is part of the plan.",
+    advice: "Consider a lighter session. Fewer sets, lower loads, or an easy walk all count. Rest is part of the plan.",
   };
 }

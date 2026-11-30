@@ -90,7 +90,7 @@ function PlanView() {
       await updateProfile({ plan: preview, split: regenerate ? recommendedSplit(intake!, preview.levers.liftingDays) : split });
       setMacroOverride(null);
       toast(regenerate ? "Plan saved · training week updated" : "Plan saved");
-      if (daysChanged && !regenerate) toast("Your custom split wasn't changed — adjust it in Training.", "success");
+      if (daysChanged && !regenerate) toast("Your custom split wasn't changed. Adjust it in Training.", "success");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save", "error");
     } finally {
@@ -116,7 +116,7 @@ function PlanView() {
               <p className="flex items-center gap-2 text-[13px] font-medium text-chalk-dim">
                 <Sparkles className="size-4" /> Your plan is ready
               </p>
-              <p className="mt-1 text-[15px] text-chalk">Here's what we recommend and why. Adjust anything that doesn't fit — then start your day.</p>
+              <p className="mt-1 text-[15px] text-chalk">Here's what we recommend and why. Adjust anything that doesn't fit, then start your day.</p>
               {assumptions.length > 0 && (
                 <ul className="mt-3 max-w-lg list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-chalk-dim">
                   {assumptions.map((line) => (
@@ -135,7 +135,7 @@ function PlanView() {
       <PageHeader
         eyebrow={`${GOAL_LABEL[intake.goal]}${intake.goal === "custom" && intake.customGoal ? ` · ${intake.customGoal}` : ""}`}
         title="My plan"
-        description="Your targets, the reasoning behind them, and the levers you can pull."
+        description="Your targets, why AI set them this way, and the levers you can still pull."
         action={
           <Link href="/onboarding" className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium hover:border-line-strong">
             <PencilLine className="size-4" /> Update my answers
@@ -213,7 +213,7 @@ function PlanView() {
             </div>
             <p className="mt-6 flex gap-2 rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
               <Info className="mt-0.5 size-4 shrink-0" />
-              Estimates are a starting point, not medical advice. After 2–3 weeks your real weight trend tells us more than any formula — we'll suggest adjustments.
+              Estimates are a starting point, not medical advice. After 2–3 weeks your real weight trend tells us more than any formula. We'll suggest adjustments.
             </p>
           </Card>
         </div>
@@ -222,7 +222,7 @@ function PlanView() {
           <Card className="p-5 sm:p-6">
             <SectionTitle
               title="Adjust your plan"
-              description="Change what matters to you. We'll balance the rest."
+              description="Change what matters to you. AI will balance the rest."
               action={
                 leversDirty ? (
                     <button onClick={() => { setMacroOverride(null); setDraft(plan.levers); }} className="flex items-center gap-1 text-[13px] text-muted hover:text-ink">

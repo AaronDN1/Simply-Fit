@@ -1,31 +1,94 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 
-function qrMarkup(svg: string | null) {
-  if (!svg) return null;
-  const trimmed = svg.trim();
+type Setup = {
+  factorId: string;
+  secret: string | null;
+  qr: string | null;
+};
+
+let setupTask: Promise<Setup> | null = null;
+
+function tokenLevel(token: string | undefined) {
+  if (!token) return null;
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { aal?: unknown };
+    return json.aal === "aal2" ? "aal2" : null;
+  } catch {
+    return null;
+  }
+}
+
+function readable(error: unknown) {
+  const message = error instanceof Error ? error.message : "Couldn't start authenticator setup.";
+  if (/disabled|not enabled|mfa/i.test(message) && /disabled|not enabled/i.test(message)) {
+    return "Authenticator sign-in is turned off for this project. In Supabase, open Authentication, then Multi-Factor, and enable TOTP.";
+  }
+  return message;
+}
+
+async function prepare(sb: SupabaseClient, replace: boolean): Promise<Setup> {
+  const listed = await sb.auth.mfa.listFactors();
+  if (listed.error) throw listed.error;
+  const all = listed.data?.all ?? [];
+  const verified = (listed.data?.totp ?? []).filter((factor) => factor.status === "verified");
+  for (const factor of all) {
+    if (factor.status !== "verified") await sb.auth.mfa.unenroll({ factorId: factor.id });
+  }
+  if (!replace && verified[0]) return { factorId: verified[0].id, secret: null, qr: null };
+  for (const factor of verified) {
+    const removed = await sb.auth.mfa.unenroll({ factorId: factor.id });
+    if (removed.error) throw removed.error;
+  }
+  const enrolled = await sb.auth.mfa.enroll({
+    factorType: "totp",
+    friendlyName: "Simply Fit admin",
+    issuer: "Simply Fit",
+  });
+  if (enrolled.error) throw enrolled.error;
+  return {
+    factorId: enrolled.data.id,
+    secret: enrolled.data.totp.secret,
+    qr: enrolled.data.totp.qr_code,
+  };
+}
+
+function loadSetup(sb: SupabaseClient, replace = false) {
+  if (replace) setupTask = null;
+  if (!setupTask) {
+    setupTask = prepare(sb, replace).catch((error: unknown) => {
+      setupTask = null;
+      throw error;
+    });
+  }
+  return setupTask;
+}
+
+function QrCode({ value }: { value: string }) {
+  if (value.startsWith("data:image")) {
+    return <img src={value} alt="Scan this QR code with an authenticator app" className="h-40 w-40" />;
+  }
+  const trimmed = value.trim();
   if (!trimmed.startsWith("<svg") || /<script/i.test(trimmed)) return null;
-  return trimmed;
+  return <div className="[&_svg]:h-40 [&_svg]:w-40" dangerouslySetInnerHTML={{ __html: trimmed }} />;
 }
 
 /** Enrolls or confirms a TOTP factor so the admin session reaches authenticator level aal2. */
 export function AdminMfaSetup({ onVerified }: { onVerified: () => void }) {
-  const started = useRef(false);
-  const [factorId, setFactorId] = useState<string | null>(null);
-  const [secret, setSecret] = useState<string | null>(null);
-  const [qr, setQr] = useState<string | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
     const sb = getSupabaseBrowser();
     if (!sb) {
       setError("Authenticator setup needs the hosted sign-in.");
@@ -33,28 +96,12 @@ export function AdminMfaSetup({ onVerified }: { onVerified: () => void }) {
       return;
     }
     let cancel = false;
-    void (async () => {
-      const listed = await sb.auth.mfa.listFactors();
-      if (listed.error) throw listed.error;
-      if (cancel) return;
-      const factors = listed.data?.totp ?? [];
-      const verified = factors.find((factor) => factor.status === "verified");
-      if (verified) {
-        setFactorId(verified.id);
-        return;
-      }
-      for (const factor of factors) {
-        await sb.auth.mfa.unenroll({ factorId: factor.id });
-      }
-      const enrolled = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Simply Fit admin" });
-      if (enrolled.error) throw enrolled.error;
-      if (cancel) return;
-      setFactorId(enrolled.data.id);
-      setSecret(enrolled.data.totp.secret);
-      setQr(enrolled.data.totp.qr_code);
-    })()
-      .catch((e: unknown) => {
-        if (!cancel) setError(e instanceof Error ? e.message : "Couldn't start authenticator setup.");
+    loadSetup(sb)
+      .then((next) => {
+        if (!cancel) setSetup(next);
+      })
+      .catch((reason: unknown) => {
+        if (!cancel) setError(readable(reason));
       })
       .finally(() => {
         if (!cancel) setPreparing(false);
@@ -64,46 +111,72 @@ export function AdminMfaSetup({ onVerified }: { onVerified: () => void }) {
     };
   }, []);
 
+  async function replaceAuthenticator() {
+    const sb = getSupabaseBrowser();
+    if (!sb) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await loadSetup(sb, true);
+      setSetup(next);
+      setCode("");
+    } catch (reason) {
+      setError(readable(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function confirm() {
     const sb = getSupabaseBrowser();
     const cleaned = code.replace(/\s/g, "");
-    if (!sb || !factorId) return;
+    if (!sb || !setup) return;
     if (!/^\d{6}$/.test(cleaned)) {
-      setError("Enter the 6-digit code from your authenticator.");
+      setError("Enter the 6-digit code shown in the authenticator app right now.");
       return;
     }
     setBusy(true);
     setError(null);
-    const verified = await sb.auth.mfa.challengeAndVerify({ factorId, code: cleaned });
-    setBusy(false);
+    const verified = await sb.auth.mfa.challengeAndVerify({ factorId: setup.factorId, code: cleaned });
     if (verified.error) {
-      setError(verified.error.message);
+      setBusy(false);
+      setError(verified.error.message || "That code was not accepted. Wait for the next code and try again.");
+      return;
+    }
+    const session = await sb.auth.getSession();
+    const level = tokenLevel(verified.data?.access_token) ?? tokenLevel(session.data.session?.access_token);
+    setBusy(false);
+    if (level !== "aal2") {
+      setError("The code was accepted, but this sign-in did not upgrade. Sign out, sign in again, and enter the code once more.");
       return;
     }
     onVerified();
   }
 
-  const markup = qrMarkup(qr);
-
   return (
     <div className="max-w-md rounded-[24px] border border-line bg-surface p-5 sm:p-6">
       <h2 className="text-[18px] font-semibold tracking-tight">Confirm it's you</h2>
       <p className="mt-2 text-[14px] leading-relaxed text-muted">
-        Admin can open other people's accounts. This allowlisted sign-in needs an authenticator code before that list loads.
+        Admin can open other people's accounts. Use an authenticator app such as Google Authenticator, 1Password, or Authy. Simply Fit does not email this code.
       </p>
       {preparing && <p className="mt-4 text-[14px] text-muted">Preparing your authenticator…</p>}
-      {markup && (
-        <div
-          className="mt-4 w-fit rounded-2xl bg-white p-3 [&_svg]:h-40 [&_svg]:w-40"
-          dangerouslySetInnerHTML={{ __html: markup }}
-        />
+      {setup?.qr && (
+        <div className="mt-4 w-fit rounded-2xl bg-white p-3">
+          <QrCode value={setup.qr} />
+        </div>
       )}
-      {secret && (
+      {setup?.secret && (
         <p className="mt-4 text-[13px] leading-relaxed text-muted">
-          If the code doesn't scan, add this secret in your authenticator app: <span className="font-medium text-ink">{secret}</span>
+          Scan the QR code. If that fails, add an account in the app and paste this secret:{" "}
+          <span className="break-all font-medium text-ink">{setup.secret}</span>
         </p>
       )}
-      {!preparing && factorId && (
+      {setup && !setup.qr && (
+        <p className="mt-4 text-[13px] leading-relaxed text-muted">
+          This sign-in already has an authenticator. Enter the current 6-digit code from that app.
+        </p>
+      )}
+      {!preparing && setup && (
         <form
           className="mt-4"
           onSubmit={(event) => {
@@ -111,14 +184,15 @@ export function AdminMfaSetup({ onVerified }: { onVerified: () => void }) {
             void confirm();
           }}
         >
-          <Field label="Authenticator code" error={error}>
+          <Field label="6-digit code" error={error}>
             <Input
               value={code}
               onChange={(event) => setCode(event.target.value)}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
-              aria-label="Authenticator code"
+              placeholder="123456"
+              aria-label="6-digit authenticator code"
             />
           </Field>
           <Button className="mt-4" type="submit" loading={busy} disabled={busy}>
@@ -126,7 +200,12 @@ export function AdminMfaSetup({ onVerified }: { onVerified: () => void }) {
           </Button>
         </form>
       )}
-      {!preparing && !factorId && error && <p className="mt-4 text-[13px] text-clay">{error}</p>}
+      {!preparing && error && !setup && <p className="mt-4 text-[13px] text-clay">{error}</p>}
+      {!preparing && (
+        <button type="button" className="mt-4 text-[13px] text-muted underline-offset-4 hover:text-ink hover:underline" onClick={() => void replaceAuthenticator()} disabled={busy}>
+          Set up a new authenticator
+        </button>
+      )}
     </div>
   );
 }

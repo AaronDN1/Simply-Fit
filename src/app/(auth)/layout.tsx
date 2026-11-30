@@ -25,7 +25,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             <span className="italic text-chalk-dim">Do more.</span>
           </p>
           <p className="mt-5 max-w-sm text-[16px] leading-relaxed text-chalk-dim">
-            One clear plan for your food, training, activity, recovery, and goals. You focus on doing the work.
+            AI builds one plan for your food, training, activity, and recovery. You focus on doing the work.
           </p>
         </div>
         <svg className="absolute -right-24 -top-24 size-[520px] text-white/[0.06]" viewBox="0 0 200 200" aria-hidden>

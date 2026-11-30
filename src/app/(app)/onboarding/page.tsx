@@ -50,7 +50,7 @@ const DEFAULT: Draft = {
 const STEPS = [
   { key: "goal", title: "What are you working toward?", sub: "Pick the one that matters most right now. You can change it anytime." },
   { key: "body", title: "A little about you", sub: "Used to estimate how much energy your body uses. Only age, height, and weight are needed." },
-  { key: "training", title: "How do you train now?", sub: "Your real routine — not your ideal one. We'll build from here." },
+  { key: "training", title: "How do you train now?", sub: "Your real routine, not the ideal one. We'll build from here." },
   { key: "activity", title: "Activity and sleep", sub: "Rough numbers are fine. If you have a phone or watch, its averages are perfect." },
   { key: "food", title: "How do you like to eat?", sub: "So suggestions fit your life. Skip anything that doesn't apply." },
   { key: "pace", title: "Your pace and priorities", sub: "Tell us what matters so the plan feels doable, not punishing." },
@@ -333,7 +333,7 @@ export default function OnboardingPage() {
                     <InstrumentRow>
                       <WeightScale
                         label="Goal weight"
-                        hint={d.goalWeightKg == null ? "Optional — drag to set a target" : "Optional"}
+                        hint={d.goalWeightKg == null ? "Optional. Drag to set a target." : "Optional"}
                         kg={d.goalWeightKg ?? d.weightKg}
                         empty={d.goalWeightKg == null}
                         unit={units.weight}
@@ -346,7 +346,7 @@ export default function OnboardingPage() {
                       )}
                     </InstrumentRow>
                   </Instrument>
-                  <Field label="Sex" hint="Optional — slightly improves the energy estimate.">
+                  <Field label="Sex" hint="Optional. This slightly improves the energy estimate.">
                     <Choices
                       stagger
                       columns={3}
@@ -608,7 +608,7 @@ function PaceStep({
           />
         </Field>
       )}
-      <Field label="What matters most to you?" hint="Optional — choose any.">
+      <Field label="What matters most to you?" hint="Optional. Choose any that apply.">
         <Choices stagger multiple value={d.priorities} onChange={(v) => set("priorities", toggle(d.priorities, v))} options={PRIORITIES} />
       </Field>
       <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">

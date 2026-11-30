@@ -89,7 +89,7 @@ export default function NutritionPage() {
         </div>
         {remaining < -plan.calorieTarget * 0.1 && (
           <p className="mt-4 rounded-xl bg-honey-soft px-3.5 py-2.5 text-[13px] text-honey">
-            A bit over today — totally normal. One day doesn't change your trend; tomorrow's plan stays the same.
+            A bit over today. Totally normal. One day doesn't change your trend, and tomorrow's plan stays the same.
           </p>
         )}
       </Card>

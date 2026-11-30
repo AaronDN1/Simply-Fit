@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useScroll, useSpring, useTransform, type MotionValue } from "motion/react";
 import { ArrowRight, Check, Dumbbell, Footprints, Moon, Scale, Soup, Timer, Wheat } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
+import { LandingPrimaryCta, useLandingSession } from "@/components/landing/auth-action";
 
 interface Fragment {
   icon: React.ReactNode;
@@ -123,7 +124,7 @@ function TodayStage({ progress }: { progress: MotionValue<number> }) {
   );
 }
 
-const CAPTIONS = ["Your food, training, steps, and sleep live in five different places.", "Simply Fit puts them into one day.", "And tells you the one thing to do next."];
+const CAPTIONS = ["Food, training, steps, and sleep usually live in five different places.", "AI pulls them into one day.", "Then it tells you the one thing to do next."];
 
 function Caption({ progress, i }: { progress: MotionValue<number>; i: number }) {
   const ranges = [
@@ -142,6 +143,7 @@ function Caption({ progress, i }: { progress: MotionValue<number>; i: number }) 
 
 export function Hero() {
   const ref = useRef<HTMLDivElement>(null);
+  const signedIn = useLandingSession();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
@@ -171,7 +173,7 @@ export function Hero() {
               transition={{ duration: 0.7, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
               className="mx-auto mt-5 max-w-md text-[17px] leading-relaxed text-ink-soft sm:text-lg lg:mx-0"
             >
-              Simply Fit brings your nutrition, workouts, activity, recovery, and goals into one clear plan.
+              Tell us how you actually live. AI builds the plan, estimates the meals, and points you at the next step. You just show up and do it.
             </motion.p>
             <motion.div
               initial={{ opacity: 0, y: 12 }}
@@ -179,9 +181,13 @@ export function Hero() {
               transition={{ duration: 0.7, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
               className="mt-7 flex flex-wrap justify-center gap-3 lg:justify-start"
             >
-              <ButtonLink href="/signup" size="lg">
-                Build My Plan <ArrowRight className="size-4" />
-              </ButtonLink>
+              {signedIn ? (
+                <LandingPrimaryCta size="lg" />
+              ) : (
+                <ButtonLink href="/signup" size="lg">
+                  Build My Plan <ArrowRight className="size-4" />
+                </ButtonLink>
+              )}
               <ButtonLink href="#how-it-works" variant="secondary" size="lg">
                 See How It Works
               </ButtonLink>

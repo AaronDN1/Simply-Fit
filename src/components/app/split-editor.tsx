@@ -282,7 +282,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
     const currentAttachments = attachments;
     setAttachments([]);
     try {
-      const summary = current.days.map((d, i) => `${WEEKDAYS[i]}: ${d.isRest ? "Rest" : `${d.name} — ${d.exercises.map((e) => `${e.name} ${e.sets}x${e.repsMin}-${e.repsMax}`).join(", ")}`}`).join("\n");
+      const summary = current.days.map((d, i) => `${WEEKDAYS[i]}: ${d.isRest ? "Rest" : `${d.name}: ${d.exercises.map((e) => `${e.name} ${e.sets}x${e.repsMin}-${e.repsMax}`).join(", ")}`}`).join("\n");
       const userMessage = text.trim() || "Please review the attached workout input.";
       const conversation = [...messages, { role: "user" as const, content: userMessage }]
         .slice(-6)
@@ -322,7 +322,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
       setText("");
       }}
       title="Build or revise with AI"
-      description="Describe what you want. You'll review the result before anything changes."
+      description="Tell AI what you want in plain language. Nothing changes until you review it."
       wide
     >
       <div className="space-y-3">
@@ -330,7 +330,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
           <div className="max-h-48 space-y-2 overflow-y-auto rounded-2xl bg-canvas p-3">
             {messages.map((m, i) => (
               <div key={`${m.role}-${i}`} className={cn("rounded-xl px-3 py-2 text-[13px] leading-relaxed", m.role === "user" ? "ml-6 bg-surface" : "mr-6 bg-accent-tint text-accent-strong")}>
-                <span className="mb-0.5 block text-[10px] font-medium uppercase tracking-wide text-muted">{m.role === "user" ? "You" : "Coach"}</span>
+                <span className="mb-0.5 block text-[10px] font-medium uppercase tracking-wide text-muted">{m.role === "user" ? "You" : "AI"}</span>
                 {m.content}
               </div>
             ))}
@@ -345,14 +345,14 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
             </Link>
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {(messages.length ? ["Make the sessions shorter", "Detail today's exercises", "Add warm-up guidance", "Change the weekly schedule"] : ["Make it 4 days a week", "Shorter sessions, 45 minutes", "More upper-body focus", "I'm traveling — no gym this week"]).map((s) => (
+            {(messages.length ? ["Make the sessions shorter", "Detail today's exercises", "Add warm-up guidance", "Change the weekly schedule"] : ["Make it 4 days a week", "Shorter sessions, 45 minutes", "More upper-body focus", "I'm traveling and have no gym this week"]).map((s) => (
               <button key={s} onClick={() => setText(s)} className="rounded-full border border-line px-3 py-1 text-[12px] text-ink-soft hover:border-line-strong">
                 {s}
               </button>
             ))}
           </div>
           <Button className="w-full" onClick={ask} loading={loading} disabled={text.trim().length < 3 && !attachments.length}>
-            <Sparkles className="size-4" /> {messages.length ? "Continue with coach" : "Build split"}
+            <Sparkles className="size-4" /> {messages.length ? "Revise with AI" : "Build it with AI"}
           </Button>
         {result && (
           <div className="border-t border-line pt-4">
@@ -365,7 +365,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
               </li>
             ))}
           </ul>
-          {result.engine === "offline" && <p className="mt-2 text-[12px] text-muted">Built with the offline planner. Add an OpenAI key for fully custom revisions.</p>}
+          {result.engine === "offline" && <p className="mt-2 text-[12px] text-muted">Built with the planner on this device. Add an OpenAI key when you want fully custom revisions.</p>}
           <div className="mt-4 flex gap-2">
             <Button variant="secondary" onClick={() => setText("Help me dig deeper into today's exercises")}>
               Dig deeper

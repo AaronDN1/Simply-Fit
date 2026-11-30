@@ -334,8 +334,8 @@ export function estimateFromConversation(messages: { role: "user" | "assistant";
   const total = out.reduce((s, x) => s + x.calories, 0);
   let reply = out.some((item) => item.quantity === "typical serving")
     ? `I used a typical serving where the amount wasn't clear. About ${total} calories. Review it before you log.`
-    : `Here's my estimate — about ${total} calories. Review it and log when it looks right.`;
-  if (unknown.length) reply += ` I left out “${unknown.slice(0, 2).join("”, “")}” since I couldn't estimate it reliably — you can add it manually.`;
+    : `Here's my estimate, about ${total} calories. Review it and log when it looks right.`;
+  if (unknown.length) reply += ` I left out “${unknown.slice(0, 2).join("”, “")}” because I couldn't estimate it reliably. You can add it yourself.`;
   return { status: "ready", reply, items: out, meal };
 }
 

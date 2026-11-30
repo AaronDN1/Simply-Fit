@@ -404,7 +404,7 @@ function Detail({ k, close }: { k: DetailKey; close: () => void }) {
   }
   return (
     <div>
-      <DetailHead title="How are you feeling?" sub="A quick read on recovery. We'll suggest how hard to push — never a diagnosis." />
+      <DetailHead title="How are you feeling?" sub="A quick read on recovery. We'll suggest how hard to push. This is not a diagnosis." />
       <div className="mt-5">
         <CheckInForm onDone={close} />
       </div>

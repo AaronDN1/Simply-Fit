@@ -39,7 +39,7 @@ export function todayPlan(data: Snapshot, date: string, now = new Date()) {
   actions.push({
     key: "checkin",
     title: "Morning check-in",
-    detail: log?.readiness ? readinessAdvice(readinessScore(log.readiness)).label : "10 seconds — energy, soreness, stress",
+    detail: log?.readiness ? readinessAdvice(readinessScore(log.readiness)).label : "10 seconds. Energy, soreness, stress.",
     done: Boolean(log?.readiness),
     href: "/activity#recovery",
   });
@@ -78,7 +78,7 @@ export function todayPlan(data: Snapshot, date: string, now = new Date()) {
   actions.push({
     key: "weigh",
     title: "Weigh in",
-    detail: log?.weightKg ? "Logged" : "Optional — morning, after the bathroom",
+    detail: log?.weightKg ? "Logged" : "Optional. Morning, after the bathroom.",
     done: Boolean(log?.weightKg),
     optional: true,
     href: "/progress",
@@ -106,7 +106,7 @@ export function nextActionCopy(key: ActionKey | undefined, ctx: { remaining: num
     case "checkin":
       return { title: "Start with a quick check-in", body: "How you feel today shapes how hard to push. It takes ten seconds.", cta: "Check in" };
     case "meals":
-      return { title: `Log ${ctx.mealHint}`, body: "Just type what you ate — we'll handle the numbers.", cta: "Log a meal" };
+      return { title: `Log ${ctx.mealHint}`, body: "Type what you ate. AI handles the numbers.", cta: "Log a meal" };
     case "workout":
       return { title: `Time for ${ctx.dayName ?? "your workout"}`, body: "Your sets and suggested weights are ready.", cta: "Start workout" };
     case "cardio":
@@ -116,6 +116,6 @@ export function nextActionCopy(key: ActionKey | undefined, ctx: { remaining: num
     case "weigh":
       return { title: "Optional weigh-in", body: "Daily weigh-ins feed a smoother trend. One number never tells the story.", cta: "Log weight" };
     default:
-      return { title: "Today's plan is done", body: "Nice work. Rest up — tomorrow's plan will be ready when you are.", cta: "See progress" };
+      return { title: "Today's plan is done", body: "Nice work. Rest up. Tomorrow's plan will be ready when you are.", cta: "See progress" };
   }
 }

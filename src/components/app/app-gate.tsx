@@ -112,7 +112,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
             variant="secondary"
             onClick={async () => {
               await signOut();
-              router.replace("/login");
+              router.replace("/");
             }}
           >
             Sign out
