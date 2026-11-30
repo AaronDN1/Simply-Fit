@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
-import { billingFailure, createPortal, getStripe, publicOrigin } from "@/lib/stripe-server";
-import { readBilling } from "@/lib/billing";
-import type { Settings } from "@/lib/types";
+import { assertOwnedCustomer, billingFailure, createPortal, getStripe, publicOrigin } from "@/lib/stripe-server";
+import { readBillingAccount } from "@/lib/billing-store";
+import type { BillingAccountRecord } from "@/lib/authority";
 
 export const runtime = "nodejs";
 
@@ -13,12 +13,19 @@ export async function POST(req: Request) {
   if (!getStripe() || !getSupabaseAdmin()) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
 
   const admin = getSupabaseAdmin()!;
-  const { data, error } = await admin.from("profiles").select("settings").eq("id", auth.user.id).maybeSingle();
-  if (error || !data) return NextResponse.json({ error: "Couldn't read your account." }, { status: 500 });
-  const customerId = readBilling((data.settings ?? {}) as Settings).customerId;
+  let account: BillingAccountRecord;
+  try {
+    account = await readBillingAccount(admin, auth.user.id);
+  } catch {
+    return NextResponse.json({ error: "Billing isn't ready yet. Apply the latest database migration." }, { status: 503 });
+  }
+  const customerId = account.customerId;
   if (!customerId) return NextResponse.json({ error: "There's no subscription on this account yet." }, { status: 400 });
 
   try {
+    const owned = await assertOwnedCustomer(customerId, auth.user.id);
+    if (owned === "mismatch") return NextResponse.json({ error: "Billing for this account doesn't match Stripe." }, { status: 403 });
+    if (owned !== "ok") return NextResponse.json({ error: "There's no subscription on this account yet." }, { status: 400 });
     const origin = publicOrigin(req.url);
     const url = await createPortal(customerId, `${origin}/settings`);
     if (!url) return NextResponse.json({ error: "Couldn't open the billing portal." }, { status: 502 });

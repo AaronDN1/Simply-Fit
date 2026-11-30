@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hostedUserDetail, requireAdmin, setHostedAccess } from "@/lib/admin-server";
+import { hostedUserDetail, requireAdmin, setHostedAccess, writeAdminAudit } from "@/lib/admin-server";
 import type { AccountAccess } from "@/lib/types";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -9,6 +9,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const user = await hostedUserDetail(gate.admin, id);
     if (!user) return NextResponse.json({ error: "No account with that id." }, { status: 404 });
+    await writeAdminAudit(gate.admin, gate.user, "view_user", id, {});
     return NextResponse.json(user);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Couldn't load that account." }, { status: 500 });
@@ -25,7 +26,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (typeof body.disabled === "boolean") patch.disabledAt = body.disabled ? new Date().toISOString() : null;
   if (body.plan === "none" || body.plan === "granted") patch.plan = body.plan;
   try {
-    await setHostedAccess(gate.admin, gate.user.id, id, patch);
+    await setHostedAccess(gate.admin, gate.user, id, patch);
     const user = await hostedUserDetail(gate.admin, id);
     return NextResponse.json(user);
   } catch (e) {

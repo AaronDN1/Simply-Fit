@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from "./supabase/config";
 import { uid } from "./utils";
 import { removeLocalSnapshot } from "./data/local";
 import { isAdminEmail } from "./admin";
+import { preferredOrigin } from "./site-url";
 import { readImpersonation, writeImpersonation } from "./impersonation";
 
 export interface AuthUser {
@@ -64,7 +65,7 @@ function saveDemoSession(id: string, remember: boolean) {
 }
 
 function siteUrl() {
-  return process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+  return preferredOrigin(window.location.origin, process.env.NEXT_PUBLIC_SITE_URL);
 }
 
 /* ---------------- Public API ---------------- */

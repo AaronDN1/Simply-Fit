@@ -1,8 +1,11 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { isAdminEmail, readAccess, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "./admin";
+import { isAdminEmail, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "./admin";
 import { getRequestUser, getSupabaseAdmin } from "./supabase/server";
+import { aalFromAccessToken } from "./aal";
+import { mapBillingAccount, mapConsent, overlayAuthority, settingsForStorage, type BillingAccountRecord } from "./authority";
+import { saveBillingAccount } from "./billing-store";
 import { addDays, todayISO } from "./utils";
 import { defaultSettings, type AccountAccess, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type Settings, type Snapshot, type WorkoutLog } from "./types";
 
@@ -13,9 +16,29 @@ export async function requireAdmin(req: Request): Promise<{ admin: AdminClient; 
   const auth = await getRequestUser(req);
   if (!auth.configured) return { error: NextResponse.json({ error: "Hosted admin needs Supabase." }, { status: 400 }) };
   if (!auth.user?.email || !isAdminEmail(auth.user.email)) return { error: NextResponse.json({ error: "Not allowed." }, { status: 403 }) };
+  if (aalFromAccessToken(auth.token) !== "aal2") {
+    return { error: NextResponse.json({ error: "Enter the code from your authenticator to use admin.", mfa: true }, { status: 403 }) };
+  }
   const admin = getSupabaseAdmin();
   if (!admin) return { error: NextResponse.json({ error: "The server admin key isn't configured." }, { status: 501 }) };
   return { admin, user: auth.user };
+}
+
+export async function writeAdminAudit(
+  admin: SupabaseClient,
+  actor: { id: string; email?: string | null },
+  action: string,
+  targetUserId: string | null,
+  detail: Record<string, unknown>
+) {
+  const { error } = await admin.from("admin_audit_log").insert({
+    actor_id: actor.id,
+    actor_email: actor.email ?? null,
+    action,
+    target_user_id: targetUserId,
+    detail,
+  });
+  if (error) throw new Error("Couldn't record this admin action.");
 }
 
 function asRecord(value: unknown): Row {
@@ -26,26 +49,24 @@ function text(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
-function summary(row: Row): AdminUserSummary {
+function summary(row: Row, account: BillingAccountRecord | null): AdminUserSummary {
   const intake = asRecord(row.intake);
   const plan = asRecord(row.plan);
-  const settings = asRecord(row.settings) as Partial<Settings>;
-  const access = readAccess(settings as Settings);
   return {
     id: String(row.id),
     email: text(row.email) ?? "",
     name: text(row.display_name) ?? "",
     createdAt: text(row.created_at),
     onboardedAt: text(row.onboarded_at),
-    disabledAt: access.disabledAt,
-    planAccess: access.plan,
+    disabledAt: account?.disabledAt ?? null,
+    planAccess: account?.plan ?? "none",
     goal: text(intake.goal),
     calorieTarget: typeof plan.calorieTarget === "number" ? plan.calorieTarget : null,
   };
 }
 
-function detail(row: Row): AdminUserDetail {
-  const base = summary(row);
+function detail(row: Row, account: BillingAccountRecord | null): AdminUserDetail {
+  const base = summary(row, account);
   const intake = asRecord(row.intake);
   const plan = asRecord(row.plan);
   const levers = asRecord(plan.levers);
@@ -77,12 +98,23 @@ export async function listHostedUsers(admin: SupabaseClient, query: string, offs
   const [total, onboarded, disabled, planGranted, page] = await Promise.all([
     countOf(admin.from("profiles").select("id", { count: "exact", head: true })),
     countOf(admin.from("profiles").select("id", { count: "exact", head: true }).not("onboarded_at", "is", null)),
-    countOf(admin.from("profiles").select("id", { count: "exact", head: true }).not("settings->access->>disabledAt", "is", null)),
-    countOf(admin.from("profiles").select("id", { count: "exact", head: true }).eq("settings->access->>plan", "granted")),
+    countOf(admin.from("billing_accounts").select("user_id", { count: "exact", head: true }).not("disabled_at", "is", null)),
+    countOf(admin.from("billing_accounts").select("user_id", { count: "exact", head: true }).eq("plan", "granted")),
     list.order("created_at", { ascending: false }).range(offset, offset + limit - 1),
   ]);
   if (page.error) throw new Error(page.error.message);
-  const users = ((page.data ?? []) as Row[]).map(summary);
+  const rows = (page.data ?? []) as Row[];
+  const ids = rows.map((row) => String(row.id));
+  const accounts = ids.length
+    ? await admin.from("billing_accounts").select("user_id, plan, disabled_at").in("user_id", ids)
+    : { data: [], error: null };
+  if (accounts.error) throw new Error(accounts.error.message);
+  const byUser = new Map<string, BillingAccountRecord>();
+  for (const row of (accounts.data ?? []) as Record<string, unknown>[]) {
+    const account = mapBillingAccount(row);
+    if (account) byUser.set(account.userId, account);
+  }
+  const users = rows.map((row) => summary(row, byUser.get(String(row.id)) ?? null));
   return {
     users,
     total: total ?? users.length,
@@ -93,32 +125,39 @@ export async function listHostedUsers(admin: SupabaseClient, query: string, offs
   };
 }
 
+async function billingFor(admin: SupabaseClient, id: string) {
+  const { data, error } = await admin.from("billing_accounts").select("*").eq("user_id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return mapBillingAccount((data ?? null) as Record<string, unknown> | null);
+}
+
 export async function hostedUserDetail(admin: SupabaseClient, id: string) {
   const { data, error } = await admin.from("profiles").select("id, email, display_name, intake, plan, settings, onboarded_at, created_at").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
-  return detail(data as Row);
+  return detail(data as Row, await billingFor(admin, id));
 }
 
-export async function setHostedAccess(admin: SupabaseClient, actorId: string, id: string, patch: Partial<AccountAccess>) {
-  if (actorId === id && patch.disabledAt) throw new Error("You can't disable the account you're signed in with.");
-  const { data, error } = await admin.from("profiles").select("email, settings").eq("id", id).maybeSingle();
+export async function setHostedAccess(admin: AdminClient, actor: { id: string; email?: string | null }, id: string, patch: Partial<AccountAccess>) {
+  if (actor.id === id && patch.disabledAt) throw new Error("You can't disable the account you're signed in with.");
+  const { data, error } = await admin.from("profiles").select("email").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("No account with that id.");
   const row = data as Row;
   if (patch.disabledAt && isAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
-  const settings = { ...defaultSettings, ...(asRecord(row.settings) as Partial<Settings>) };
-  const access = readAccess(settings);
-  settings.access = {
-    disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : access.disabledAt,
-    plan: patch.plan ?? access.plan,
-  };
-  const saved = await admin.from("profiles").update({ settings, updated_at: new Date().toISOString() }).eq("id", id);
-  if (saved.error) throw new Error(saved.error.message);
+  const current = await billingFor(admin, id);
+  await saveBillingAccount(admin, id, {
+    plan: patch.plan ?? current?.plan ?? "none",
+    disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
+  });
   if (patch.disabledAt !== undefined) {
     const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
     if (banned.error) throw new Error(banned.error.message);
   }
+  await writeAdminAudit(admin, actor, "set_access", id, {
+    plan: patch.plan ?? null,
+    disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null,
+  });
 }
 
 const toFood = (r: Row): FoodEntry => ({
@@ -187,6 +226,12 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
       admin.from("workout_logs").select("*").eq("user_id", userId).gte("date", since).order("date"),
     ]);
     [p, f, c, d, w].forEach(check);
+    const [billing, consent] = await Promise.all([
+      admin.from("billing_accounts").select("*").eq("user_id", userId).maybeSingle(),
+      admin.from("account_consents").select("accepted_at, version").eq("user_id", userId).maybeSingle(),
+    ]);
+    if (billing.error) throw new Error(billing.error.message);
+    if (consent.error) throw new Error(consent.error.message);
     const row = p.data as Row;
     const profile: Profile = {
       id: userId,
@@ -195,7 +240,11 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
       intake: (row.intake as Profile["intake"]) ?? null,
       plan: (row.plan as Profile["plan"]) ?? null,
       split: (row.split as Profile["split"]) ?? null,
-      settings: { ...defaultSettings, ...(asRecord(row.settings) as Partial<Settings>) },
+      settings: overlayAuthority(
+        { ...defaultSettings, ...(asRecord(row.settings) as Partial<Settings>) },
+        mapBillingAccount((billing.data ?? null) as Record<string, unknown> | null),
+        mapConsent(consent.data as { accepted_at?: unknown; version?: unknown } | null)
+      ),
       onboardedAt: text(row.onboarded_at),
       createdAt: text(row.created_at) ?? "",
     };
@@ -218,7 +267,7 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
           intake: profile.intake,
           plan: profile.plan,
           split: profile.split,
-          settings: profile.settings,
+          settings: settingsForStorage(profile.settings),
           onboarded_at: profile.onboardedAt,
           updated_at: new Date().toISOString(),
         })

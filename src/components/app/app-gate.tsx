@@ -12,7 +12,7 @@ import { ImpersonationBar } from "@/components/app/impersonation-bar";
 import { hasAcceptedLegal, LEGAL_ACCEPT_KEY, LEGAL_VERSION } from "@/lib/legal";
 import { isAdminEmail, readAccess } from "@/lib/admin";
 import { consumeAdminReturn } from "@/lib/impersonation";
-import { signOut } from "@/lib/auth";
+import { accessToken, authMode, signOut } from "@/lib/auth";
 
 /** Keeps signed-out users out, records legal acceptance, and sends new accounts through onboarding. */
 export function AppGate({ children }: { children: React.ReactNode }) {
@@ -46,25 +46,38 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     }
   }, [status, accepted, onboarded, onOnboarding, adminRoute, actorIsAdmin, disabled, path, router]);
 
+  async function persistConsent() {
+    if (authMode === "supabase") {
+      const token = await accessToken();
+      const res = await fetch("/api/account/consent", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(body?.error ?? "We couldn't save your agreement.");
+    }
+    await updateProfile((p) => ({
+      settings: { ...p.settings, legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION } },
+    }));
+  }
+
   useEffect(() => {
     if (status !== "ready" || accepted || !sessionAccepted || writing.current) return;
     writing.current = true;
-    updateProfile((p) => ({
-      settings: { ...p.settings, legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION } },
-    })).catch(() => {
+    persistConsent().catch(() => {
       writing.current = false;
       setLegalError("We couldn't save your agreement. Please try again.");
     });
-  }, [status, accepted, sessionAccepted, updateProfile]);
+    // persistConsent closes over the latest updateProfile. Re-running after a failed save is handled by writing.current.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, accepted, sessionAccepted]);
 
   async function accept() {
     setLegalError(null);
     setSaving(true);
     sessionStorage.setItem(LEGAL_ACCEPT_KEY, LEGAL_VERSION);
     try {
-      await updateProfile((p) => ({
-        settings: { ...p.settings, legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION } },
-      }));
+      await persistConsent();
     } catch (e) {
       setLegalError(e instanceof Error ? e.message : "We couldn't save your agreement.");
     } finally {

@@ -56,7 +56,7 @@ export default function TermsPage() {
           An account is a personal, revocable permission to use Simply Fit. It is not property, and it is not a right you can sell or transfer. You may have one account for yourself. You may not share it or create an account for someone else.
         </p>
         <p>
-          Free includes the plan and a small amount of cloud AI. Paid is $12 a month. Unlimited is $29 a month. Both paid plans renew each month until you cancel. The price and the renewal are shown before you pay. Cancel in Settings, or in the billing portal Settings opens. Cancellation stops the next charge and leaves the paid plan in place until the period you already paid for ends. Taxes that apply are yours. A fee is non-refundable except where a non-waivable law requires a refund, or where the purchase screen says otherwise.
+          Free includes the plan, 3 text meal estimates a day, 2 AI training drafts a month, and 10 saved meals. Photos and voice notes are not included on Free. Paid is $12 a month and includes 25 text meal estimates a day, 8 photos a day, 8 voice notes a day, 15 AI training drafts a month, and 200 saved meals. Unlimited is $29 a month. Its name describes the higher allowance, and a fair-use ceiling still applies: 100 text meal estimates a day, 40 photos a day, 40 voice notes a day, 60 AI training drafts a month, and 2,000 saved meals. Both paid plans renew each month until you cancel. The price and the renewal are shown before you pay. Cancel in Settings, or in the billing portal Settings opens. Cancellation stops the next charge and leaves the paid plan in place until the period you already paid for ends. Taxes that apply are yours. A fee is non-refundable except where a non-waivable law requires a refund, or where the purchase screen says otherwise.
         </p>
         <p>
           Complimentary access, a granted plan, a test account, staff access, or any other relationship with Simply Fit is also a permission we can take back. None of those create a right to keep the account, a feature, or a price.
@@ -76,7 +76,7 @@ export default function TermsPage() {
         <p>
           A disabled account cannot sign in. The export and delete controls in Settings are part of the signed-in app, so a ban can cut those off. Where the law still gives you a copy of your information or a right to deletion, write to <SupportEmail />. We may keep a disabled account and its data, delete them, or refuse a new account from you.
         </p>
-        <p>You may stop using Simply Fit at any time. While your account is still open, Settings can export a copy, clear tracked logs, or delete the account. Deleting the hosted account removes the sign-in user, and the database is set up to delete that user’s rows with it.</p>
+        <p>You may stop using Simply Fit at any time. While your account is still open, Settings can export a copy of the account, including logs older than the year shown in the app, clear tracked logs, or delete the account. Deleting the hosted account cancels an active Stripe subscription immediately, then removes the sign-in user. The database is set up to delete that user’s rows with it. If the subscription cannot be canceled, the account stays open. Write to <SupportEmail /> and we will close the billing.</p>
       </LegalSection>
 
       <LegalSection title="Acceptable use">

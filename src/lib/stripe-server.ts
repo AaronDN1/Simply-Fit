@@ -1,9 +1,11 @@
 import "server-only";
 import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { readAccess } from "@/lib/admin";
+import { readBillingAccount, rememberCustomer as rememberBillingCustomer, saveBillingAccount } from "@/lib/billing-store";
 import { PAID_PRICE_CENTS, PLAN_LOOKUP, UNLIMITED_PRICE_CENTS, type PaidPlan } from "@/lib/billing";
-import type { AccountAccess, BillingState, Settings } from "@/lib/types";
+import { stripeCustomerAttachable } from "@/lib/plan-limits";
+import { preferredOrigin } from "@/lib/site-url";
+import type { AccountAccess, BillingState } from "@/lib/types";
 
 let stripe: Stripe | null = null;
 let stripeKeyUsed = "";
@@ -26,18 +28,7 @@ export function getStripe() {
 }
 
 export function publicOrigin(requestUrl: string) {
-  const requestOrigin = new URL(requestUrl).origin;
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
-  if (!configured) return requestOrigin;
-  try {
-    const host = new URL(configured).hostname;
-    const local = host === "localhost" || host === "127.0.0.1";
-    const requestLocal = requestOrigin.includes("localhost") || requestOrigin.includes("127.0.0.1");
-    if (local && !requestLocal) return requestOrigin;
-  } catch {
-    return requestOrigin;
-  }
-  return configured;
+  return preferredOrigin(new URL(requestUrl).origin, process.env.NEXT_PUBLIC_SITE_URL);
 }
 
 export function billingFailure(error: unknown) {
@@ -162,6 +153,30 @@ export async function createPlanPortal(opts: { customerId: string; plan: "free" 
   return session.url;
 }
 
+/**
+ * The customer id must already come from billing_accounts.
+ * A Stripe customer whose metadata names someone else is refused.
+ * An unstamped customer is stamped with this user, because the table is the source of that id.
+ */
+export async function assertOwnedCustomer(customerId: string, userId: string): Promise<"ok" | "missing" | "mismatch"> {
+  const client = getStripe();
+  if (!client) return "missing";
+  try {
+    const existing = await client.customers.retrieve(customerId);
+    if (existing.deleted) return "missing";
+    const owner = existing.metadata?.user_id;
+    if (owner && owner !== userId) return "mismatch";
+    if (!owner) {
+      await client.customers.update(customerId, { metadata: { ...(existing.metadata ?? {}), user_id: userId } });
+    }
+    return "ok";
+  } catch (error) {
+    const missing = typeof error === "object" && error !== null && "code" in error && error.code === "resource_missing";
+    if (missing) return "missing";
+    throw error;
+  }
+}
+
 export async function createPortal(customerId: string, returnUrl: string) {
   const client = getStripe();
   if (!client) return null;
@@ -190,47 +205,54 @@ function tierForSubscription(subscription: Stripe.Subscription | null): "free" |
   return live && tier ? tier : "free";
 }
 
-async function profileForCustomer(customerId: string) {
+async function accountForCustomer(customerId: string) {
   const admin = getSupabaseAdmin();
   if (!admin) return null;
-  const { data } = await admin.from("profiles").select("id, settings").eq("settings->billing->>customerId", customerId).maybeSingle();
-  if (data) return data as { id: string; settings: Settings };
+  const { data } = await admin.from("billing_accounts").select("*").eq("stripe_customer_id", customerId).maybeSingle();
+  const mapped = data ? await readBillingAccount(admin, String((data as { user_id: string }).user_id)) : null;
+  if (mapped) return mapped;
   const client = getStripe();
   if (!client) return null;
   const customer = await client.customers.retrieve(customerId);
   if (customer.deleted) return null;
   const userId = customer.metadata?.user_id;
-  if (userId) {
-    const fallback = await admin.from("profiles").select("id, settings").eq("id", userId).maybeSingle();
-    if (fallback.data) return fallback.data as { id: string; settings: Settings };
+  if (!userId) return null;
+  try {
+    const account = await readBillingAccount(admin, userId);
+    if (account.customerId && account.customerId !== customerId) return null;
+    return account;
+  } catch {
+    return null;
   }
-  const email = customer.email?.trim();
-  if (!email) return null;
-  const byEmail = await admin.from("profiles").select("id, settings").ilike("email", email).maybeSingle();
-  const match = byEmail.data as { id: string; settings: Settings } | null;
-  if (!match) return null;
-  await client.customers.update(customerId, { metadata: { ...(customer.metadata ?? {}), user_id: match.id } });
-  return match;
 }
 
 export async function claimCustomerForUser(userId: string, email: string) {
   const client = getStripe();
-  if (!client || !email.trim()) return false;
+  const admin = getSupabaseAdmin();
+  if (!client || !admin || !email.trim()) return false;
+  const current = await readBillingAccount(admin, userId);
+  if (current.customerId) return false;
   const listed = await client.customers.list({ email: email.trim(), limit: 10 });
+  const candidates = listed.data.filter((customer) => stripeCustomerAttachable(customer.metadata?.user_id, userId));
   let chosen: Stripe.Customer | null = null;
-  for (const customer of listed.data) {
-    const subs = await client.subscriptions.list({ customer: customer.id, status: "all", limit: 1 });
-    if (subs.data.length) {
+  for (const customer of candidates) {
+    const subs = await client.subscriptions.list({ customer: customer.id, status: "all", limit: 10 });
+    const live = subs.data.some((item) => item.status === "active" || item.status === "trialing" || item.status === "past_due");
+    if (live) {
       chosen = customer;
       break;
     }
-    chosen ??= customer;
+    if (subs.data.length) chosen ??= customer;
   }
   if (!chosen) return false;
   if (chosen.metadata?.user_id !== userId) {
     await client.customers.update(chosen.id, { metadata: { ...(chosen.metadata ?? {}), user_id: userId } });
   }
-  await rememberCustomer(userId, chosen.id);
+  try {
+    await rememberBillingCustomer(admin, userId, chosen.id);
+  } catch {
+    return false;
+  }
   await syncCustomerSubscription(chosen.id);
   return true;
 }
@@ -239,41 +261,34 @@ export async function syncCustomerSubscription(customerId: string, patch: Partia
   const client = getStripe();
   const admin = getSupabaseAdmin();
   if (!client || !admin) return;
-  const profile = await profileForCustomer(customerId);
-  if (!profile) return;
+  const account = await accountForCustomer(customerId);
+  if (!account) return;
   const listed = await client.subscriptions.list({ customer: customerId, status: "all", limit: 10 });
   const subscription =
     listed.data.find((item) => item.status === "active" || item.status === "trialing" || item.status === "past_due") ??
     listed.data.find((item) => item.status !== "canceled") ??
     listed.data[0] ??
     null;
-  const access = readAccess(profile.settings);
   const tier = tierForSubscription(subscription);
-  const nextPlan: AccountAccess["plan"] = access.plan === "granted" ? "granted" : tier;
+  const nextPlan: AccountAccess["plan"] = account.plan === "granted" ? "granted" : tier;
   const status = (subscription?.status ?? "none") as BillingState["status"];
-  const billing: BillingState = {
+  await saveBillingAccount(admin, account.userId, {
+    plan: nextPlan,
     customerId,
     subscriptionId: subscription?.id ?? null,
     status: ["active", "trialing", "past_due", "canceled", "unpaid", "incomplete"].includes(status) ? status : "none",
     currentPeriodEnd: subscription ? periodEnd(subscription) : null,
     cancelAtPeriodEnd: Boolean(subscription?.cancel_at_period_end),
-    disputed: patch.disputed ?? Boolean(profile.settings.billing?.disputed),
-    refunded: patch.refunded ?? Boolean(profile.settings.billing?.refunded),
-    fraudWarning: patch.fraudWarning ?? Boolean(profile.settings.billing?.fraudWarning),
-  };
-  const settings: Settings = { ...profile.settings, access: { ...access, plan: nextPlan }, billing };
-  const { error } = await admin.from("profiles").update({ settings }).eq("id", profile.id);
-  if (error) throw new Error(error.message);
+    disputed: patch.disputed ?? account.disputed,
+    refunded: patch.refunded ?? account.refunded,
+    fraudWarning: patch.fraudWarning ?? account.fraudWarning,
+  });
 }
 
 export async function rememberCustomer(userId: string, customerId: string) {
   const admin = getSupabaseAdmin();
   if (!admin) return;
-  const { data, error } = await admin.from("profiles").select("settings").eq("id", userId).maybeSingle();
-  if (error || !data) return;
-  const settings = (data.settings ?? {}) as Settings;
-  const billing = { ...(settings.billing ?? {}), customerId };
-  await admin.from("profiles").update({ settings: { ...settings, billing } }).eq("id", userId);
+  await rememberBillingCustomer(admin, userId, customerId);
 }
 
 export async function customerIdFromCharge(chargeId: string) {

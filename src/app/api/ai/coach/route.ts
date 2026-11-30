@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, resolveCloudAi } from "@/lib/ai/server";
 import { getRequestUser } from "@/lib/supabase/server";
+import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
+import { safeError } from "@/lib/safe-log";
 import { EXERCISES, recommendedSplit } from "@/lib/workouts";
 import type { EquipmentAccess, Split, TrainingStyle } from "@/lib/types";
 
@@ -18,8 +20,8 @@ const Body = z.object({
   currentSplit: z.string().max(4000).optional(),
   useCloud: z.boolean().optional(),
   attachments: z
-    .array(z.object({ type: z.enum(["image", "audio"]), dataUrl: z.string().max(20_000_000), name: z.string().max(120) }))
-    .max(3)
+    .array(z.object({ type: z.enum(["image", "audio"]), dataUrl: z.string().max(AI_ATTACHMENT_DATA_URL_MAX), name: z.string().max(120) }))
+    .max(AI_ATTACHMENT_COUNT_MAX)
     .optional(),
 });
 
@@ -152,6 +154,8 @@ export async function POST(req: Request) {
     requested: useCloud !== false,
     bucket: "coach",
     hasAttachments: Boolean(attachments?.length),
+    images: attachments?.filter((item) => item.type === "image").length ?? 0,
+    voiceNotes: attachments?.filter((item) => item.type === "audio").length ?? 0,
   });
   if (decision.mode !== "cloud") {
     if (decision.mode === "error") return cloudError(decision);
@@ -227,7 +231,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
     if (result.rotation) split.rotation = { startDate: new Date().toISOString().slice(0, 10), days: split.days };
     return NextResponse.json({ reply: result.reply, split, engine: "openai" });
   } catch (e) {
-    console.error("coach ai error", e);
+    safeError("coach", e);
     return NextResponse.json({ error: aiFailureMessage(e, "plan") }, { status: 502 });
   }
 }

@@ -39,14 +39,16 @@ export async function loadOwnAiProfile(req: Request, userId: string) {
         })
       : await getSupabaseServer();
   if (!supabase) return null;
-  const { data, error } = await supabase.from("profiles").select("settings, intake").eq("id", userId).maybeSingle();
+  const { data, error } = await supabase.from("profiles").select("settings, intake, onboarded_at").eq("id", userId).maybeSingle();
   if (error || !data) return null;
   const settings = (data.settings ?? {}) as { privacy?: { aiUsesHistory?: boolean } };
-  const intake = (data.intake ?? {}) as { dietaryPreferences?: unknown; allergies?: unknown };
+  const intake = (data.intake ?? {}) as { dietaryPreferences?: unknown; allergies?: unknown; age?: unknown };
   return {
     aiUsesHistory: settings.privacy?.aiUsesHistory !== false,
     dietaryPreferences: Array.isArray(intake.dietaryPreferences) ? intake.dietaryPreferences.filter((item): item is string => typeof item === "string") : [],
     allergies: typeof intake.allergies === "string" ? intake.allergies : "",
+    age: intake.age,
+    onboardedAt: typeof data.onboarded_at === "string" ? data.onboarded_at : null,
   };
 }
 
@@ -65,5 +67,6 @@ export async function getRequestUser(req: Request) {
   }
   const supabase = await getSupabaseServer();
   const { data } = await supabase!.auth.getUser();
-  return { configured: true as const, user: data.user ?? null, token: null };
+  const { data: session } = await supabase!.auth.getSession();
+  return { configured: true as const, user: data.user ?? null, token: session.session?.access_token ?? null };
 }

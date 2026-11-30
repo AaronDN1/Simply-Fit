@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    console.error(error);
+    console.error("app error", error.digest ?? error.name);
   }, [error]);
 
   return (

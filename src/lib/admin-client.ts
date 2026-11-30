@@ -11,8 +11,12 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
   });
-  const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((json as { error?: string } | null)?.error ?? "Something went wrong.");
+  const json = (await res.json().catch(() => null)) as { error?: string; mfa?: boolean } | null;
+  if (!res.ok) {
+    const error = new Error(json?.error ?? "Something went wrong.") as Error & { mfa?: boolean };
+    error.mfa = Boolean(json?.mfa);
+    throw error;
+  }
   return json as T;
 }
 

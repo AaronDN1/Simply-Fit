@@ -2,6 +2,10 @@ import "server-only";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
+import { consumePlanUsage, readBillingAccount, serverEntitlements } from "@/lib/billing-store";
+import { isEligibleAge, LEGAL_VERSION } from "@/lib/legal";
+import { limitsFor, usagePeriod } from "@/lib/plan-limits";
+import { safeError } from "@/lib/safe-log";
 
 let client: OpenAI | null = null;
 
@@ -62,38 +66,6 @@ Never shame users about food choices, missed workouts, weight fluctuations, or i
 Priorities, in order: 1) safety 2) accuracy 3) ask only necessary follow-up questions 4) clear, actionable next steps 5) simplicity.
 You give general fitness and nutrition information, not medical advice. If a user mentions symptoms, medical conditions, pregnancy, medications, or signs of disordered eating, gently suggest speaking with a qualified professional and do not give clinical guidance.`;
 
-/** Tiny per-key sliding-window limiter (per server instance). */
-const hits = new Map<string, number[]>();
-export function rateLimited(key: string, limit = 30, windowMs = 60_000) {
-  const now = Date.now();
-  const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-  list.push(now);
-  hits.set(key, list);
-  return list.length > limit;
-}
-
-export function clientKey(req: Request, userId?: string | null) {
-  return userId ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "anon";
-}
-
-const DAILY_LIMITS = { nutrition: 120, coach: 30 } as const;
-
-/** Increments the UTC-day counter. Fails closed when the service-role key or migration is missing. */
-export async function consumeDailyQuota(userId: string, bucket: keyof typeof DAILY_LIMITS): Promise<"ok" | "limited" | "unconfigured"> {
-  const admin = getSupabaseAdmin();
-  if (!admin) return "unconfigured";
-  const { data, error } = await admin.rpc("consume_ai_quota", {
-    p_user: userId,
-    p_bucket: bucket,
-    p_limit: DAILY_LIMITS[bucket],
-  });
-  if (error || typeof data !== "boolean") {
-    console.error("ai quota error", error);
-    return "unconfigured";
-  }
-  return data ? "ok" : "limited";
-}
-
 export type CloudDecision =
   | { mode: "offline"; note?: string }
   | { mode: "cloud"; allergies: string; dietaryPreferences: string[] }
@@ -108,8 +80,10 @@ export async function resolveCloudAi(opts: {
   req: Request;
   userId: string | null;
   requested: boolean;
-  bucket: keyof typeof DAILY_LIMITS;
+  bucket: "nutrition" | "coach";
   hasAttachments: boolean;
+  images?: number;
+  voiceNotes?: number;
 }): Promise<CloudDecision> {
   const offlineNote = opts.hasAttachments ? "Photos and voice need cloud AI. This reply uses the built-in tools and those attachments were not sent." : undefined;
   if (!opts.requested) return { mode: "offline", note: offlineNote };
@@ -121,17 +95,61 @@ export async function resolveCloudAi(opts: {
 
   const profile = await loadOwnAiProfile(opts.req, opts.userId);
   if (!profile) return { mode: "error", status: 503, error: "AI is unavailable until your profile can be read. Please try again." };
+  if (!profile.onboardedAt || !isEligibleAge(profile.age)) {
+    return { mode: "error", status: 403, error: "Finish onboarding before using cloud AI." };
+  }
+  const admin = getSupabaseAdmin();
+  if (!admin) return { mode: "error", status: 503, error: "AI is unavailable until server rate limiting is configured." };
+  try {
+    const entitlements = await serverEntitlements(admin, opts.userId);
+    if (entitlements.disabled) return { mode: "error", status: 403, error: "This account is disabled." };
+    if (entitlements.legalVersion !== LEGAL_VERSION) {
+      return { mode: "error", status: 403, error: "Accept the current terms before using cloud AI." };
+    }
+  } catch (error) {
+    safeError("ai eligibility", error);
+    return { mode: "error", status: 503, error: "AI is unavailable until your account can be checked." };
+  }
   if (!profile.aiUsesHistory) return { mode: "error", status: 403, error: "Cloud AI is turned off in Settings." };
 
-  const burst = opts.bucket === "nutrition" ? 15 : 6;
-  if (rateLimited(`${opts.bucket}:${opts.userId}`, burst, 60_000)) {
-    return { mode: "error", status: 429, error: "That's a lot of AI requests at once. Wait a minute and try again." };
+  const images = Math.max(0, opts.images ?? 0);
+  const voiceNotes = Math.max(0, opts.voiceNotes ?? 0);
+  let account;
+  try {
+    account = await readBillingAccount(admin, opts.userId);
+  } catch (error) {
+    safeError("ai plan", error);
+    return { mode: "error", status: 503, error: "AI is unavailable until your plan can be checked." };
   }
-  const quota = await consumeDailyQuota(opts.userId, opts.bucket);
-  if (quota === "limited") {
-    return { mode: "error", status: 429, error: "You've reached today's AI limit. The built-in tools still work, and the limit resets tomorrow." };
+  const limits = limitsFor(account.plan);
+  if (images > limits.photosPerDay) {
+    return { mode: "error", status: 403, error: limits.photosPerDay === 0 ? "Photos are included with Paid and Unlimited." : "That photo is over this plan's daily photo limit." };
   }
-  if (quota === "unconfigured") {
+  if (voiceNotes > limits.voicePerDay) {
+    return { mode: "error", status: 403, error: limits.voicePerDay === 0 ? "Voice notes are included with Paid and Unlimited." : "That recording is over this plan's daily voice limit." };
+  }
+
+  const now = new Date();
+  const day = usagePeriod("day", now);
+  const items = [
+    { bucket: `burst_${opts.bucket}`, period: usagePeriod("minute", now), amount: 1, limit: opts.bucket === "nutrition" ? 15 : 6 },
+    opts.bucket === "nutrition"
+      ? { bucket: "nutrition_text", period: day, amount: 1, limit: limits.textPerDay }
+      : { bucket: "coach_draft", period: usagePeriod("month", now), amount: 1, limit: limits.draftsPerMonth },
+    { bucket: "photo", period: day, amount: images, limit: limits.photosPerDay },
+    { bucket: "voice", period: day, amount: voiceNotes, limit: limits.voicePerDay },
+  ];
+  const usage = await consumePlanUsage(admin, opts.userId, items);
+  if (usage === "limited") {
+    return {
+      mode: "error",
+      status: 429,
+      error: opts.bucket === "coach"
+        ? "You've used the training drafts included with this plan. The built-in workout tools still work."
+        : "You've used the AI included with this plan for today. The built-in food list still works, and the daily counters reset tomorrow.",
+    };
+  }
+  if (usage === "unconfigured") {
     return { mode: "error", status: 503, error: "AI is unavailable until server rate limiting is configured." };
   }
   return { mode: "cloud", allergies: profile.allergies, dietaryPreferences: profile.dietaryPreferences };

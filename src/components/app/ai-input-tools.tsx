@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Mic, Square, X } from "lucide-react";
+import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX, AI_VOICE_BITRATE, AI_VOICE_MAX_MS, fittedSize } from "@/lib/ai-attachments";
 import { cn } from "@/lib/utils";
 
 export type AiAttachment = {
@@ -22,24 +23,36 @@ export function AiInputTools({
   const imageRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const stopTimer = useRef<number | null>(null);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => () => recorder.current?.stop(), []);
+  useEffect(
+    () => () => {
+      if (stopTimer.current) window.clearTimeout(stopTimer.current);
+      recorder.current?.stop();
+    },
+    []
+  );
 
   async function addImages(files: FileList | null) {
     if (!files) return;
     setError(null);
-    const next: AiAttachment[] = [];
-    for (const file of Array.from(files).slice(0, 3)) {
-      if (!file.type.startsWith("image/")) continue;
-      if (file.size > 8 * 1024 * 1024) {
-        setError("Images must be 8 MB or smaller.");
-        continue;
-      }
-      next.push({ type: "image", dataUrl: await readDataUrl(file), name: file.name });
+    const room = AI_ATTACHMENT_COUNT_MAX - attachments.length;
+    if (room <= 0) {
+      setError("You can attach up to 3 files.");
+      return;
     }
-    onChange([...attachments, ...next]);
+    const next: AiAttachment[] = [];
+    for (const file of Array.from(files).slice(0, room)) {
+      if (!file.type.startsWith("image/")) continue;
+      try {
+        next.push({ type: "image", dataUrl: await compressImage(file), name: file.name });
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Couldn't use that image.");
+      }
+    }
+    if (next.length) onChange([...attachments, ...next]);
     if (imageRef.current) imageRef.current.value = "";
   }
 
@@ -49,28 +62,45 @@ export function AiInputTools({
       recorder.current?.stop();
       return;
     }
+    if (attachments.length >= AI_ATTACHMENT_COUNT_MAX) {
+      setError("You can attach up to 3 files.");
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("Voice recording isn't available in this browser.");
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const r = new MediaRecorder(stream);
+      const r = (() => {
+        try {
+          return new MediaRecorder(stream, { audioBitsPerSecond: AI_VOICE_BITRATE });
+        } catch {
+          return new MediaRecorder(stream);
+        }
+      })();
       recorder.current = r;
       chunks.current = [];
       r.ondataavailable = (event) => event.data.size && chunks.current.push(event.data);
       r.onstop = async () => {
+        if (stopTimer.current) window.clearTimeout(stopTimer.current);
+        stopTimer.current = null;
         stream.getTracks().forEach((track) => track.stop());
         const blob = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
-        if (blob.size > 15 * 1024 * 1024) {
-          setError("Recordings must be 15 MB or smaller.");
+        const dataUrl = await readDataUrl(blob);
+        if (dataUrl.length > AI_ATTACHMENT_DATA_URL_MAX) {
+          setError("That recording is too long to send. Try a shorter note.");
         } else {
-          onChange([...attachments, { type: "audio", dataUrl: await readDataUrl(blob), name: "voice-note.webm" }]);
+          onChange([...attachments, { type: "audio", dataUrl, name: "voice-note.webm" }]);
         }
         setRecording(false);
       };
       r.start();
       setRecording(true);
+      stopTimer.current = window.setTimeout(() => {
+        setError("Voice notes stop at 90 seconds so they can be sent.");
+        if (recorder.current?.state === "recording") recorder.current.stop();
+      }, AI_VOICE_MAX_MS);
     } catch {
       setError("Microphone access was declined. You can still type or attach a photo.");
     }
@@ -110,6 +140,43 @@ export function AiInputTools({
       {error && <span className="basis-full text-[11px] text-clay">{error}</span>}
     </div>
   );
+}
+
+async function compressImage(file: File) {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error("Couldn't read that image.");
+  const { width, height } = fittedSize(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    bitmap.close();
+    throw new Error("Couldn't prepare that image.");
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+
+  let quality = 0.82;
+  let blob = await canvasToBlob(canvas, quality);
+  while (blob && dataUrlLength(blob.size) > AI_ATTACHMENT_DATA_URL_MAX && quality > 0.45) {
+    quality -= 0.12;
+    blob = await canvasToBlob(canvas, quality);
+  }
+  if (!blob) throw new Error("Couldn't prepare that image.");
+  const dataUrl = await readDataUrl(blob);
+  if (dataUrl.length > AI_ATTACHMENT_DATA_URL_MAX) throw new Error("That photo is still too large to send.");
+  return dataUrl;
+}
+
+function dataUrlLength(bytes: number) {
+  return Math.ceil((bytes * 4) / 3) + 32;
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, quality: number) {
+  return new Promise<Blob | null>((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", quality));
 }
 
 function readDataUrl(value: Blob) {

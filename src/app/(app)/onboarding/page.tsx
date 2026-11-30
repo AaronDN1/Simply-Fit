@@ -19,6 +19,7 @@ import { recommendedSplit, EQUIPMENT_LABEL } from "@/lib/workouts";
 import { useToast } from "@/components/ui/toast";
 import { PlanCards, startPaidCheckout } from "@/components/billing/plan-cards";
 import { accountTier, type AccountTier } from "@/lib/billing";
+import { accessToken, authMode } from "@/lib/auth";
 
 type Draft = Omit<Intake, "age" | "heightCm" | "weightKg"> & { age: number | ""; heightCm: number | ""; weightKg: number | "" };
 
@@ -187,6 +188,16 @@ export default function OnboardingPage() {
     if (plan === "free") {
       setPlanBusy("free");
       try {
+        if (authMode === "supabase") {
+          const token = await accessToken();
+          const res = await fetch("/api/billing/choose", {
+            method: "POST",
+            headers: { "content-type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ plan: "free" }),
+          });
+          const body = (await res.json().catch(() => null)) as { error?: string } | null;
+          if (!res.ok) throw new Error(body?.error ?? "Couldn't save that plan.");
+        }
         await updateProfile((p) => ({ settings: { ...p.settings, access: { disabledAt: p.settings.access?.disabledAt ?? null, plan: "free" } } }));
         router.replace("/plan?welcome=1");
       } catch (e) {

@@ -13,6 +13,8 @@ import { mealForTime, type EstimateItem, type EstimateResult } from "@/lib/foods
 import type { Meal, SavedMeal } from "@/lib/types";
 import { cn, todayISO, uid } from "@/lib/utils";
 import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
+import { readAccess } from "@/lib/admin";
+import { savedMealCapMessage } from "@/lib/plan-limits";
 import Link from "next/link";
 
 interface Msg {
@@ -116,6 +118,11 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     if (!estimate) return;
     setSavingMeal(true);
     try {
+      const cap = savedMealCapMessage(readAccess(data.profile.settings).plan, data.profile.settings.savedMeals.length);
+      if (cap) {
+        toast(cap, "error");
+        return;
+      }
       const saved: SavedMeal = {
         id: uid(),
         name: estimate.mealName?.trim() || estimate.items.map((item) => item.name).slice(0, 2).join(" + ") || MEAL_LABEL[estimate.meal],

@@ -11,7 +11,7 @@ import { Field, Input, Segmented, Toggle, UnitInput } from "@/components/ui/fiel
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
-import { deleteAccount, linkGoogle, linkedProviders, signOut, updateEmail, updatePassword } from "@/lib/auth";
+import { accessToken, deleteAccount, linkGoogle, linkedProviders, signOut, updateEmail, updatePassword } from "@/lib/auth";
 import { detectDevice, HEALTH_SYNC_UI, nativeBridge, PLATFORM_LABEL, type HealthPlatform } from "@/lib/health";
 import { LegalLinks, SupportEmail } from "@/components/legal/document";
 import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
@@ -98,15 +98,35 @@ export default function SettingsPage() {
     run(`health-${platform}`, () => setSettings({ health: { ...settings.health, [platform === "apple_health" ? "appleHealth" : "healthConnect"]: "not_connected" } }), `${PLATFORM_LABEL[platform]} disconnected`);
   }
 
-  function exportData() {
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), ...data }, null, 2)], { type: "application/json" });
+  function downloadJson(value: unknown) {
+    const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `simply-fit-export-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast("Export downloaded");
+  }
+
+  async function exportData() {
+    if (mode !== "supabase") {
+      downloadJson({ exportedAt: new Date().toISOString(), complete: true, ...data });
+      toast("Export downloaded");
+      return;
+    }
+    try {
+      const token = await accessToken();
+      const res = await fetch("/api/account/export", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      const body = (await res.json().catch(() => null)) as { error?: string; complete?: boolean } | null;
+      if (!res.ok || !body) {
+        toast(body?.error ?? "Export failed", "error");
+        return;
+      }
+      downloadJson(body);
+      toast(body.complete === false ? "Export downloaded, but it hit the row limit. Write to support for the rest." : "Export downloaded");
+    } catch {
+      toast("Export failed", "error");
+    }
   }
 
   const intake = profile.intake;
@@ -325,7 +345,7 @@ export default function SettingsPage() {
           </p>
         </Section>
 
-        <Section title="Your data">
+        <Section title="Your data" description="The file includes every saved log, including days older than the year shown in the app.">
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={exportData}>
               <Download className="size-4" /> Export all data

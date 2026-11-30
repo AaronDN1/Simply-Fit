@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
-import { billingFailure, createCheckout, createPlanPortal, getStripe, publicOrigin, rememberCustomer } from "@/lib/stripe-server";
-import { readAccess } from "@/lib/admin";
-import { accountTier, readBilling } from "@/lib/billing";
-import type { Settings } from "@/lib/types";
+import { assertOwnedCustomer, billingFailure, createCheckout, createPlanPortal, getStripe, publicOrigin, rememberCustomer } from "@/lib/stripe-server";
+import { readBillingAccount, saveBillingAccount } from "@/lib/billing-store";
+import { accountTier } from "@/lib/billing";
+import type { BillingAccountRecord } from "@/lib/authority";
 
 export const runtime = "nodejs";
 
@@ -40,29 +40,27 @@ export async function POST(req: Request) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
 
-  const { data, error } = await admin.from("profiles").select("settings, email, display_name").eq("id", auth.user.id).maybeSingle();
+  const { data, error } = await admin.from("profiles").select("email, display_name").eq("id", auth.user.id).maybeSingle();
   if (error || !data) return NextResponse.json({ error: "Couldn't read your account." }, { status: 500 });
-  const settings = (data.settings ?? {}) as Settings;
-  const access = readAccess(settings);
-  if (access.plan === "granted") {
+  let account: BillingAccountRecord;
+  try {
+    account = await readBillingAccount(admin, auth.user.id);
+  } catch {
+    return NextResponse.json({ error: "Billing isn't ready yet. Apply the latest database migration." }, { status: 503 });
+  }
+  if (account.plan === "granted") {
     return NextResponse.json({ error: "This account already includes Unlimited." }, { status: 400 });
   }
-  if (accountTier(access.plan) === parsed.data.plan) {
+  if (accountTier(account.plan) === parsed.data.plan) {
     return NextResponse.json({ error: "That's already your plan." }, { status: 409 });
   }
 
   try {
-    const billing = readBilling(settings);
-    let customerId = billing.customerId;
+    let customerId = account.customerId;
     if (customerId) {
-      try {
-        const existing = await stripe.customers.retrieve(customerId);
-        if (existing.deleted) customerId = null;
-      } catch (error) {
-        const missing = typeof error === "object" && error !== null && "code" in error && error.code === "resource_missing";
-        if (!missing) throw error;
-        customerId = null;
-      }
+      const owned = await assertOwnedCustomer(customerId, auth.user.id);
+      if (owned === "mismatch") return NextResponse.json({ error: "Billing for this account doesn't match Stripe." }, { status: 403 });
+      if (owned === "missing") customerId = null;
     }
     if (!customerId && parsed.data.plan !== "free") {
       const customer = await stripe.customers.create({
@@ -91,7 +89,8 @@ export async function POST(req: Request) {
     }
 
     if (parsed.data.plan === "free") {
-      return NextResponse.json({ url: `${origin}/signup` });
+      await saveBillingAccount(admin, auth.user.id, { plan: "free" });
+      return NextResponse.json({ url: `${origin}${withFlag("/settings", "updated")}` });
     }
 
     const url = await createCheckout({

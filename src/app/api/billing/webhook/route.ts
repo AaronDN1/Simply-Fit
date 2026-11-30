@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { customerIdFromCharge, getStripe, syncCustomerSubscription } from "@/lib/stripe-server";
+import { safeError } from "@/lib/safe-log";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
@@ -37,6 +39,15 @@ export async function POST(req: Request) {
     }
   }
   if (!event) return NextResponse.json({ error: "Invalid Stripe signature." }, { status: 400 });
+
+  const admin = getSupabaseAdmin();
+  if (!admin) return NextResponse.json({ error: "Stripe webhooks are not configured." }, { status: 503 });
+  const logged = await admin.from("stripe_events").insert({ id: event.id, type: event.type });
+  if (logged.error?.code === "23505") return NextResponse.json({ received: true });
+  if (logged.error) {
+    safeError("stripe event log", logged.error);
+    return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
+  }
 
   try {
     switch (event.type) {
@@ -85,7 +96,8 @@ export async function POST(req: Request) {
         break;
     }
   } catch (error) {
-    console.error("stripe webhook", event.type, error);
+    safeError(`stripe webhook ${event.type}`, error);
+    await admin.from("stripe_events").delete().eq("id", event.id);
     return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
   }
 

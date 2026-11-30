@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 import { Check, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSessionUser } from "@/lib/auth";
-import { accountTier, PLAN_OFFERS, formatPlanPrice, readBilling, type AccountTier, type PaidPlan } from "@/lib/billing";
+import { accountTier, PLAN_OFFERS, formatPlanPrice, type AccountTier, type PaidPlan } from "@/lib/billing";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
-import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function useViewerPlan() {
@@ -26,11 +25,15 @@ export function useViewerPlan() {
         if (alive) setState({ ready: true, signedIn: false, tier: null, subscriber: false });
         return;
       }
-      const { data } = await sb.from("profiles").select("settings").eq("id", session.id).maybeSingle();
-      const settings = (data?.settings ?? {}) as Settings;
-      const billing = readBilling(settings);
-      const subscriber = Boolean(billing.customerId) && !["canceled", "none", "incomplete", "unpaid"].includes(billing.status);
-      if (alive) setState({ ready: true, signedIn: true, tier: accountTier(settings.access?.plan), subscriber });
+      const { data, error } = await sb.from("billing_accounts").select("plan, stripe_customer_id, status").eq("user_id", session.id).maybeSingle();
+      if (error || !data) {
+        if (alive) setState({ ready: true, signedIn: true, tier: "free", subscriber: false });
+        return;
+      }
+      const row = data as { plan?: unknown; stripe_customer_id?: unknown; status?: unknown };
+      const status = typeof row.status === "string" ? row.status : "none";
+      const subscriber = Boolean(row.stripe_customer_id) && !["canceled", "none", "incomplete", "unpaid"].includes(status);
+      if (alive) setState({ ready: true, signedIn: true, tier: accountTier(typeof row.plan === "string" ? row.plan as "none" | "free" | "paid" | "unlimited" | "granted" : "none"), subscriber });
     })();
     return () => {
       alive = false;

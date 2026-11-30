@@ -209,10 +209,11 @@ export interface Settings {
     weeklyReview: boolean;
   };
   privacy: { aiUsesHistory: boolean; productAnalytics: boolean };
-  /** Set when the person accepts the current terms and privacy policy. */
+  /** Filled from account_consents on load. The profile row cannot store this. */
   legal: { acceptedAt: string | null; version: string | null };
   health: { appleHealth: HealthStatus; healthConnect: HealthStatus; lastSyncAt: string | null };
   savedMeals: SavedMeal[];
+  /** Filled from billing_accounts on load. Writes to the profile row drop these keys. */
   access?: AccountAccess;
   billing?: BillingState;
 }

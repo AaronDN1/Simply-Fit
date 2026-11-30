@@ -29,11 +29,13 @@ export default function PrivacyPage() {
         <p>The privacy switch in Settings controls cloud AI only. It does not turn off storage of the meals, workouts, and body details you save in Simply Fit.</p>
       </LegalSection>
       <LegalSection title="Who else processes it">
-        <p>Supabase stores your account and data and provides sign-in. OpenAI processes meal and workout requests when cloud AI is on, to generate the reply. Google processes sign-in if you choose Google. Each company handles that data under its own terms. We use OpenAI through its API to answer your request, not to build Simply Fit's own training set.</p>
+        <p>
+          Supabase stores your account and data and provides sign-in. OpenAI processes meal and workout requests when cloud AI is on, to generate the reply. Google processes sign-in if you choose Google. Stripe processes subscription payments: card details are entered on Stripe's pages, and Simply Fit keeps the Stripe customer id, subscription id, plan, and payment status. Vercel hosts the app and receives the requests required to run it, including the IP address and the page address. Each company handles that data under its own terms. We use OpenAI through its API to answer your request, not to build Simply Fit's own training set.
+        </p>
       </LegalSection>
       <LegalSection title="How long we keep it">
         <p>
-          Data stays until you delete it. Settings can export a copy of your data or clear tracked logs. Deleting the account removes the sign-in user, and the database is set up to delete that user's rows with it. Local demo data stays in the browser until you clear the site data or delete the demo account. If the account is disabled, sign-in stops, including those Settings controls. Where the law still gives you a copy or deletion, write to the support address in the contact section. The terms of service explain when an account can be ended.
+          Data stays until you delete it. Settings can export a copy of your data, including logs older than the year shown in the app, or clear tracked logs. Deleting the account removes the sign-in user, and the database is set up to delete that user's rows with it. Local demo data stays in the browser until you clear the site data or delete the demo account. If the account is disabled, sign-in stops, including those Settings controls. Where the law still gives you a copy or deletion, write to the support address in the contact section. The terms of service explain when an account can be ended.
         </p>
       </LegalSection>
       <LegalSection title="Age">

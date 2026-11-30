@@ -41,8 +41,8 @@ export const PLAN_OFFERS: PlanOffer[] = [
     id: "unlimited",
     name: "Unlimited",
     price: 29,
-    blurb: "No counter on meals, photos, voice, or saved meals.",
-    features: ["No daily meal counter", "Photos and voice included", "No cap on AI training drafts", "Saved meals with no cap"],
+    blurb: "High daily limits for meals, photos, voice, and saved meals.",
+    features: ["100 text meal estimates a day", "40 photos and 40 voice notes a day", "60 AI training drafts a month", "2,000 saved meals"],
   },
 ];
 

@@ -2,58 +2,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DataAdapter } from "./adapter";
-import { defaultSettings, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type WorkoutLog } from "../types";
+import { settingsForStorage } from "../authority";
+import { profileFromRow, toCardio, toDaily, toFood, toWorkout } from "./rows";
+import { defaultSettings, type Profile } from "../types";
 import { addDays, todayISO } from "../utils";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 
 const HISTORY_DAYS = 365;
-
-const toFood = (r: Row): FoodEntry => ({
-  id: r.id,
-  date: r.date,
-  meal: r.meal,
-  name: r.name,
-  quantity: r.quantity,
-  calories: r.calories,
-  proteinG: Number(r.protein_g),
-  carbsG: Number(r.carbs_g),
-  fatG: Number(r.fat_g),
-  source: r.source,
-  createdAt: r.created_at,
-});
-
-const toCardio = (r: Row): CardioEntry => ({
-  id: r.id,
-  date: r.date,
-  activity: r.activity,
-  minutes: r.minutes,
-  intensity: r.intensity,
-  source: r.source,
-  createdAt: r.created_at,
-});
-
-const toDaily = (r: Row): DailyLog => ({
-  date: r.date,
-  steps: r.steps,
-  stepsSource: r.steps_source,
-  sleepHours: r.sleep_hours == null ? null : Number(r.sleep_hours),
-  sleepQuality: r.sleep_quality,
-  weightKg: r.weight_kg == null ? null : Number(r.weight_kg),
-  readiness: r.readiness,
-});
-
-const toWorkout = (r: Row): WorkoutLog => ({
-  id: r.id,
-  date: r.date,
-  dayId: r.day_id,
-  dayName: r.day_name,
-  sets: r.sets ?? [],
-  notes: r.notes ?? "",
-  startedAt: r.started_at,
-  completedAt: r.completed_at,
-});
 
 function check<T extends { error: { message: string } | null }>(res: T) {
   if (res.error) throw new Error(res.error.message);
@@ -66,14 +22,16 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
 
   return {
     async load() {
-      const [p, f, c, d, w] = await Promise.all([
+      const [p, f, c, d, w, billing, consent] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
         supabase.from("food_entries").select("*").eq("user_id", uid).gte("date", since).order("created_at"),
         supabase.from("cardio_entries").select("*").eq("user_id", uid).gte("date", since).order("created_at"),
         supabase.from("daily_logs").select("*").eq("user_id", uid).gte("date", since).order("date"),
         supabase.from("workout_logs").select("*").eq("user_id", uid).gte("date", since).order("date"),
+        supabase.from("billing_accounts").select("*").eq("user_id", uid).maybeSingle(),
+        supabase.from("account_consents").select("accepted_at, version").eq("user_id", uid).maybeSingle(),
       ]);
-      [p, f, c, d, w].forEach(check);
+      [p, f, c, d, w, billing, consent].forEach(check);
 
       let row = p.data as Row | null;
       if (!row) {
@@ -85,17 +43,12 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
         check(ins);
         row = ins.data as Row;
       }
-      const profile: Profile = {
-        id: uid,
-        email: row.email ?? user.email,
-        displayName: row.display_name ?? "",
-        intake: row.intake,
-        plan: row.plan,
-        split: row.split,
-        settings: { ...defaultSettings, ...(row.settings ?? {}) },
-        onboardedAt: row.onboarded_at,
-        createdAt: row.created_at,
-      };
+      const profile: Profile = profileFromRow(
+        row,
+        { id: uid, email: user.email },
+        billing.data as Row | null,
+        consent.data as { accepted_at?: unknown; version?: unknown } | null
+      );
       return {
         profile,
         foods: (f.data ?? []).map(toFood),
@@ -113,7 +66,7 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
             intake: pr.intake,
             plan: pr.plan,
             split: pr.split,
-            settings: pr.settings,
+            settings: settingsForStorage(pr.settings),
             onboarded_at: pr.onboardedAt,
             updated_at: new Date().toISOString(),
           })

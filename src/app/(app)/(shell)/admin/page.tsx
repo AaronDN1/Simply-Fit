@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { AdminMfaSetup } from "@/components/app/admin-mfa";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
 
 const EMPTY: AdminDirectory = { users: [], total: 0, onboarded: 0, disabled: 0, planGranted: 0, hasMore: false };
 
@@ -44,6 +46,8 @@ export default function AdminPage() {
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const hosted = mode === "supabase";
+  const [assurance, setAssurance] = useState<"checking" | "required" | "ready">(hosted ? "checking" : "ready");
 
   useEffect(() => {
     if (status === "ready" && actor && !allowed) router.replace("/today");
@@ -59,7 +63,25 @@ export default function AdminPage() {
   }, [debounced]);
 
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || !hosted) return;
+    let cancel = false;
+    const client = getSupabaseBrowser();
+    if (!client) {
+      setAssurance("required");
+      return;
+    }
+    void client.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data }) => {
+      if (!cancel) setAssurance(data?.currentLevel === "aal2" ? "ready" : "required");
+    }).catch(() => {
+      if (!cancel) setAssurance("required");
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [allowed, hosted]);
+
+  useEffect(() => {
+    if (!allowed || assurance !== "ready") return;
     let cancel = false;
     setLoading(true);
     setError(null);
@@ -69,7 +91,12 @@ export default function AdminPage() {
         setDirectory((current) => (offset === 0 ? next : { ...next, users: [...current.users, ...next.users] }));
       })
       .catch((e: unknown) => {
-        if (!cancel) setError(e instanceof Error ? e.message : "Couldn't load accounts.");
+        if (cancel) return;
+        if (e && typeof e === "object" && "mfa" in e && (e as { mfa?: boolean }).mfa) {
+          setAssurance("required");
+          return;
+        }
+        setError(e instanceof Error ? e.message : "Couldn't load accounts.");
       })
       .finally(() => {
         if (!cancel) setLoading(false);
@@ -77,7 +104,7 @@ export default function AdminPage() {
     return () => {
       cancel = true;
     };
-  }, [allowed, mode, debounced, offset]);
+  }, [allowed, mode, debounced, offset, assurance]);
 
   async function openUser(user: AdminUserSummary) {
     setOpening(user.id);
@@ -125,6 +152,19 @@ export default function AdminPage() {
   if (!allowed) return null;
 
   const selfId = actor?.id;
+
+  if (hosted && assurance !== "ready") {
+    return (
+      <div>
+        <PageHeader eyebrow="Allowlist only" title="Admin" description="Accounts on Simply Fit. Search, open a record, turn access off, or view the app as that person." />
+        {assurance === "checking" ? (
+          <p className="text-[14px] text-muted">Checking your authenticator.</p>
+        ) : (
+          <AdminMfaSetup onVerified={() => setAssurance("ready")} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div>
