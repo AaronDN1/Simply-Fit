@@ -1,10 +1,14 @@
+import type { ProfileField } from "../profile-save";
 import type { CardioEntry, DailyLog, FoodEntry, Profile, Snapshot, WorkoutLog } from "../types";
 
 /** Persistence boundary. The store keeps state in memory and writes through one of these. */
 export interface DataAdapter {
   load(): Promise<Snapshot>;
-  saveProfile(profile: Profile): Promise<void>;
+  /** Writes the changed columns. Returns the stored `updated_at`, or the previous one when nothing changed. */
+  saveProfile(previous: Profile, next: Profile, fields: ProfileField[]): Promise<string | null>;
   upsertFood(entry: FoodEntry): Promise<void>;
+  /** Inserts every item, or none of them. A retry with the same ids updates those rows. */
+  saveFoods(entries: FoodEntry[]): Promise<void>;
   deleteFood(id: string): Promise<void>;
   upsertCardio(entry: CardioEntry): Promise<void>;
   deleteCardio(id: string): Promise<void>;

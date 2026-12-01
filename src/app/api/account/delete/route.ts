@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { accountDeletionPlan, cancelFailedMessage, subscriptionIdsToCancel } from "@/lib/account-delete";
+import { accountDeletionPlan, cancelFailedMessage } from "@/lib/account-delete";
 import { readBillingAccount } from "@/lib/billing-store";
-import { assertOwnedCustomer, getStripe } from "@/lib/stripe-server";
+import { assertOwnedCustomer, cancelAllSubscriptions, currentStripeLivemode, getStripe } from "@/lib/stripe-server";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -19,13 +19,12 @@ export async function POST(req: Request) {
     const account = await readBillingAccount(admin, auth.user.id);
     if (account.customerId) {
       const stripe = getStripe();
-      const ownership = stripe ? await assertOwnedCustomer(account.customerId, auth.user.id) : "ok";
+      const mode = currentStripeLivemode();
+      const wrongMode = account.stripeLivemode != null && mode != null && account.stripeLivemode !== mode;
+      const ownership = !stripe ? "ok" : wrongMode ? "wrong_mode" : await assertOwnedCustomer(account.customerId, auth.user.id);
       const plan = accountDeletionPlan({ customerId: account.customerId, stripeReady: Boolean(stripe), ownership });
       if (plan.action === "keep") return NextResponse.json({ error: plan.error }, { status: plan.status });
-      if (stripe && ownership === "ok") {
-        const listed = await stripe.subscriptions.list({ customer: account.customerId, status: "all", limit: 100 });
-        for (const id of subscriptionIdsToCancel(listed.data)) await stripe.subscriptions.cancel(id);
-      }
+      if (stripe && ownership === "ok") await cancelAllSubscriptions(account.customerId);
     }
   } catch {
     return NextResponse.json({ error: cancelFailedMessage() }, { status: 502 });

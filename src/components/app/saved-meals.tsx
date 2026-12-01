@@ -7,22 +7,28 @@ import { Segmented } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
-import type { Meal, SavedMeal } from "@/lib/types";
+import type { FoodEntry, Meal, SavedMeal } from "@/lib/types";
 import { MEAL_LABEL } from "@/components/app/nutrition-chat";
-import { uid } from "@/lib/utils";
+import { entriesForSavedMeal } from "@/lib/meal-log";
 
 const MEALS: Meal[] = ["breakfast", "lunch", "dinner", "snack"];
 
 export function SavedMeals({ date }: { date: string }) {
-  const { data, saveFood, updateProfile } = useStore();
+  const { data, saveFoods, updateProfile } = useStore();
   const toast = useToast();
   const meals = data.profile.settings.savedMeals;
   const [editing, setEditing] = useState<SavedMeal | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingMeal, setPendingMeal] = useState<{ mealId: string; entries: FoodEntry[] } | null>(null);
 
   async function add(meal: SavedMeal) {
+    const entries = pendingMeal?.mealId === meal.id
+      ? pendingMeal.entries
+      : entriesForSavedMeal(meal, date);
+    setPendingMeal({ mealId: meal.id, entries });
     try {
-      await Promise.all(meal.items.map((item) => saveFood({ ...item, id: uid(), date, meal: meal.meal, source: "manual", createdAt: new Date().toISOString() })));
+      await saveFoods(entries);
+      setPendingMeal(null);
       toast(`${meal.name} added to ${MEAL_LABEL[meal.meal]}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't add saved meal", "error");

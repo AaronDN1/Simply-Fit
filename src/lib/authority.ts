@@ -16,6 +16,7 @@ export interface BillingAccountRecord {
   disputed: boolean;
   refunded: boolean;
   fraudWarning: boolean;
+  stripeLivemode: boolean | null;
 }
 
 export interface StoredConsent {
@@ -35,6 +36,12 @@ function asText(value: unknown) {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+function asLivemode(value: unknown): boolean | null {
+  if (value === true) return true;
+  if (value === false) return false;
+  return null;
+}
+
 export function mapBillingAccount(row: Record<string, unknown> | null | undefined): BillingAccountRecord | null {
   if (!row || row.user_id == null) return null;
   return {
@@ -49,6 +56,7 @@ export function mapBillingAccount(row: Record<string, unknown> | null | undefine
     disputed: Boolean(row.disputed),
     refunded: Boolean(row.refunded),
     fraudWarning: Boolean(row.fraud_warning),
+    stripeLivemode: asLivemode(row.stripe_livemode),
   };
 }
 

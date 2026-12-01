@@ -228,6 +228,8 @@ export interface Profile {
   settings: Settings;
   onboardedAt: string | null;
   createdAt: string;
+  /** Stored `profiles.updated_at`. Saves send this back so another tab cannot overwrite unseen changes. */
+  updatedAt: string | null;
 }
 
 export interface Snapshot {

@@ -37,7 +37,9 @@ export default function TrainingPage() {
           split
             ? completion.scheduled
               ? `${split.name} · ${completion.completed} of ${completion.scheduled} planned sessions done in the last 4 weeks`
-              : `${split.name} · ${split.days.filter((d) => !d.isRest).length} sessions a week`
+              : split.rotation
+                ? `${split.name} · ${split.days.filter((d) => !d.isRest).length} training days in the rotation`
+                : `${split.name} · ${split.days.filter((d) => !d.isRest).length} sessions a week`
             : undefined
         }
         action={

@@ -43,6 +43,7 @@ describe("authority", () => {
         disputed: false,
         refunded: false,
         fraudWarning: false,
+        stripeLivemode: null,
       },
       null
     );
@@ -104,7 +105,8 @@ describe("account deletion", () => {
     expect(accountDeletionPlan({ customerId: null, stripeReady: false, ownership: "ok" })).toEqual({ action: "delete" });
     expect(accountDeletionPlan({ customerId: "cus", stripeReady: false, ownership: "ok" }).action).toBe("keep");
     expect(accountDeletionPlan({ customerId: "cus", stripeReady: true, ownership: "mismatch" }).action).toBe("keep");
-    expect(accountDeletionPlan({ customerId: "cus", stripeReady: true, ownership: "missing" })).toEqual({ action: "delete" });
+    expect(accountDeletionPlan({ customerId: "cus", stripeReady: true, ownership: "missing" }).action).toBe("keep");
+    expect(accountDeletionPlan({ customerId: "cus", stripeReady: true, ownership: "wrong_mode" }).action).toBe("keep");
     expect(accountDeletionPlan({ customerId: "cus", stripeReady: true, ownership: "ok" })).toEqual({ action: "delete" });
     expect(subscriptionIdsToCancel([
       { id: "sub_live", status: "active" },

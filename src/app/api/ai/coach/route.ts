@@ -4,7 +4,7 @@ import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpe
 import { getRequestUser } from "@/lib/supabase/server";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
 import { safeError } from "@/lib/safe-log";
-import { EXERCISES, recommendedSplit } from "@/lib/workouts";
+import { EXERCISES, recommendedSplit, restDay } from "@/lib/workouts";
 import type { EquipmentAccess, Split, TrainingStyle } from "@/lib/types";
 
 const Body = z.object({
@@ -130,12 +130,13 @@ function offlineSplit(request: string, p: z.infer<typeof Body>["profile"]): { re
   const split = recommendedSplit({ equipment, trainingStyle: style }, Math.min(6, Math.max(1, days)));
   const isRotation = /repeat|rotation|rest days? as needed|no schedul|indefinitely/.test(t);
   const rotationDays = split.days.filter((d) => !d.isRest);
+  const listed = isRotation && /rest/.test(t) ? [...rotationDays, restDay()] : rotationDays;
   return {
     reply: `Here's a ${split.name.toLowerCase()} plan with ${rotationDays.length} training days built for your equipment. Review it and save if it looks right.`,
     split: {
       ...split,
       source: "ai",
-      ...(isRotation ? { days: rotationDays, rotation: { startDate: new Date().toISOString().slice(0, 10), days: rotationDays } } : {}),
+      ...(isRotation ? { days: listed, rotation: { startDate: new Date().toISOString().slice(0, 10), days: listed } } : {}),
     },
   };
 }
@@ -186,7 +187,7 @@ ${currentSplit ? `Current split:\n${currentSplit}\n` : ""}Request: ${request}${p
           role: "system",
           content: `${SAFETY_PRINCIPLES}
 
-You design or revise a resistance-training split. Return 1–7 workout days. Use exactly 7 entries only when the user wants a Monday-to-Sunday calendar with scheduled rest days. If the user describes a repeating rotation or says they take rest days as needed, return only the repeating training days and set "rotation" to true. Do not use weekday names as workout names; use simple focus names such as Chest, Back, Arms, Legs, Push, Pull, or Shoulders.
+You design or revise a resistance-training split. Return 1–7 workout days. Use exactly 7 entries only when the user wants a Monday-to-Sunday calendar with scheduled rest days. If the user describes a repeating rotation, return those repeating days and set "rotation" to true. The schedule advances one entry per calendar day, so a rest day happens only when that list includes one. If they want rest, include a rest day in the list. Do not use weekday names as workout names; use simple focus names such as Chest, Back, Arms, Legs, Push, Pull, or Shoulders.
 Treat the request as an ongoing coaching conversation. Make the requested split-level changes while preserving anything the user did not ask to change. If a detail would materially change the plan, ask one concise follow-up question in "reply" while still providing a sensible best-effort draft. Invite the user to dig deeper into a specific day or have you detail the exercises and progression for logging.
 Keep sessions within the user's time budget (assume ~2 minutes per set including rest). Prefer exercises from this library when they fit: ${library}.
 If the user shares a photo or screenshot of a program, read it carefully and keep its exercises, sets, reps, and day order unless they ask for changes; fill in missing details sensibly.

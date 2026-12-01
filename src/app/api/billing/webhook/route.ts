@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { customerIdFromCharge, getStripe, syncCustomerSubscription } from "@/lib/stripe-server";
+import { webhookShouldProcess } from "@/lib/billing-safety";
+import { customerIdFromCharge, currentStripeLivemode, getStripe, syncCustomerSubscription } from "@/lib/stripe-server";
 import { safeError } from "@/lib/safe-log";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import type { BillingState } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -11,13 +13,14 @@ function customerId(value: string | { id: string } | null | undefined) {
   return typeof value === "string" ? value : value.id;
 }
 
-async function syncCharge(chargeId: string, patch: { disputed?: boolean; refunded?: boolean; fraudWarning?: boolean }) {
-  const customer = await customerIdFromCharge(chargeId);
-  if (customer) await syncCustomerSubscription(customer, patch);
-}
-
 function signingSecrets() {
   return [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_WEBHOOK_SECRET_LOCAL].filter((value): value is string => Boolean(value));
+}
+
+async function requireSync(customer: string | null, livemode: boolean, patch: Partial<BillingState> = {}) {
+  if (!customer) throw new Error("Stripe event had no customer.");
+  const result = await syncCustomerSubscription(customer, patch, livemode);
+  if (result !== "updated") throw new Error("Stripe customer is not on an account.");
 }
 
 export async function POST(req: Request) {
@@ -40,13 +43,31 @@ export async function POST(req: Request) {
   }
   if (!event) return NextResponse.json({ error: "Invalid Stripe signature." }, { status: 400 });
 
+  const mode = currentStripeLivemode();
+  if (mode == null || event.livemode !== mode) {
+    return NextResponse.json({ error: "Webhook mode doesn't match the Stripe key." }, { status: 500 });
+  }
+
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Stripe webhooks are not configured." }, { status: 503 });
-  const logged = await admin.from("stripe_events").insert({ id: event.id, type: event.type });
-  if (logged.error?.code === "23505") return NextResponse.json({ received: true });
-  if (logged.error) {
-    safeError("stripe event log", logged.error);
+
+  const existing = await admin.from("stripe_events").select("status").eq("id", event.id).maybeSingle();
+  if (existing.error) {
+    safeError("stripe event log", existing.error);
     return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
+  }
+  const prior = existing.data?.status === "completed" ? "completed" : existing.data ? "pending" : "absent";
+  if (!webhookShouldProcess(prior)) return NextResponse.json({ received: true });
+
+  if (prior === "absent") {
+    const logged = await admin.from("stripe_events").insert({ id: event.id, type: event.type, status: "pending" });
+    if (logged.error?.code === "23505") {
+      const again = await admin.from("stripe_events").select("status").eq("id", event.id).maybeSingle();
+      if (again.data?.status === "completed") return NextResponse.json({ received: true });
+    } else if (logged.error) {
+      safeError("stripe event log", logged.error);
+      return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
+    }
   }
 
   try {
@@ -56,50 +77,54 @@ export async function POST(req: Request) {
         const session = event.data.object as Stripe.Checkout.Session;
         if (session.mode !== "subscription") break;
         if (event.type === "checkout.session.completed" && session.payment_status !== "paid" && session.payment_status !== "no_payment_required") break;
-        const customer = customerId(session.customer);
-        if (customer) await syncCustomerSubscription(customer);
+        await requireSync(customerId(session.customer), event.livemode);
         break;
       }
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription;
-        const customer = customerId(subscription.customer);
-        if (customer) await syncCustomerSubscription(customer);
+        await requireSync(customerId(subscription.customer), event.livemode);
         break;
       }
       case "invoice.paid":
       case "invoice.payment_failed": {
         const invoice = event.data.object as Stripe.Invoice;
-        const customer = customerId(invoice.customer);
-        if (customer) await syncCustomerSubscription(customer);
+        await requireSync(customerId(invoice.customer), event.livemode);
         break;
       }
       case "charge.dispute.created": {
         const dispute = event.data.object as Stripe.Dispute;
         const charge = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
-        if (charge) await syncCharge(charge, { disputed: true });
+        if (!charge) break;
+        await requireSync(await customerIdFromCharge(charge), event.livemode, { disputed: true });
         break;
       }
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
-        if (charge.customer) await syncCustomerSubscription(customerId(charge.customer)!, { refunded: true });
+        await requireSync(customerId(charge.customer), event.livemode, { refunded: true });
         break;
       }
       case "radar.early_fraud_warning.created": {
         const warning = event.data.object as Stripe.Radar.EarlyFraudWarning;
         const charge = typeof warning.charge === "string" ? warning.charge : warning.charge?.id;
-        if (charge) await syncCharge(charge, { fraudWarning: true });
+        if (!charge) break;
+        await requireSync(await customerIdFromCharge(charge), event.livemode, { fraudWarning: true });
         break;
       }
       default:
         break;
     }
+    const done = await admin.from("stripe_events").update({ status: "completed", error: null }).eq("id", event.id);
+    if (done.error) {
+      safeError("stripe event log", done.error);
+      return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
+    }
+    return NextResponse.json({ received: true });
   } catch (error) {
     safeError(`stripe webhook ${event.type}`, error);
-    await admin.from("stripe_events").delete().eq("id", event.id);
+    const message = error instanceof Error ? error.message.slice(0, 180) : "failed";
+    await admin.from("stripe_events").update({ error: message }).eq("id", event.id);
     return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
   }
-
-  return NextResponse.json({ received: true });
 }

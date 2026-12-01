@@ -200,13 +200,26 @@ export function templateSplit(intake: Pick<Intake, "equipment" | "trainingStyle"
   };
 }
 
+/** The schedule reads split.days. A rotation only stores the date the list started. */
+export function syncRotation(split: Split): Split {
+  if (!split.rotation) return split;
+  return { ...split, rotation: { startDate: split.rotation.startDate, days: split.days } };
+}
+
+export function rotationSummary(split: Split) {
+  const rest = split.days.filter((day) => day.isRest).length;
+  const restLabel = rest === 0 ? "no rest day in this list" : rest === 1 ? "1 rest day in this list" : `${rest} rest days in this list`;
+  return `${split.days.length}-day rotation · one calendar day at a time · ${restLabel}`;
+}
+
 export function dayForDate(split: Split | null, date: string) {
-  if (!split) return null;
-  if (split.rotation?.days.length) {
+  if (!split?.days.length) return null;
+  if (split.rotation) {
     const start = new Date(`${split.rotation.startDate}T00:00:00Z`).getTime();
     const current = new Date(`${date}T00:00:00Z`).getTime();
-    const days = Math.floor((current - start) / 86_400_000);
-    return split.rotation.days[((days % split.rotation.days.length) + split.rotation.days.length) % split.rotation.days.length] ?? null;
+    const elapsed = Math.floor((current - start) / 86_400_000);
+    const index = Number.isFinite(elapsed) ? elapsed : 0;
+    return split.days[((index % split.days.length) + split.days.length) % split.days.length] ?? null;
   }
   return split.days[weekdayIndex(date)] ?? null;
 }

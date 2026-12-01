@@ -107,7 +107,7 @@ export default function TodayPage() {
       icon: <Scale className="size-4" />,
       label: "Weight",
       value: weightLatest ? formatWeight(weightLatest.value, units) : "—",
-      sub: trend != null ? `${trend > 0 ? "+" : ""}${displayWeight(trend, units, 2)} ${units.weight}/wk trend` : "Log a few weigh-ins to see a trend",
+      sub: trend != null ? `${trend > 0 ? "+" : ""}${displayWeight(trend, units, 2)} ${units.weight}/wk trend` : "Not enough weigh-ins for a trend yet",
       spark: weightSeries(data.daily, 21).map((p) => p.avg),
       tone: "var(--color-ink-soft)",
     },
@@ -390,7 +390,7 @@ function Detail({ k, close }: { k: DetailKey; close: () => void }) {
       <div>
         <DetailHead
           title="Weight"
-          sub={trend != null ? `Trend ${trend > 0 ? "+" : ""}${displayWeight(trend, units, 2)} ${units.weight}/week · plan ${displayWeight(plan.levers.weeklyRateKg, units, 2)}` : "A few weigh-ins a week is enough to see a trend."}
+          sub={trend != null ? `Trend ${trend > 0 ? "+" : ""}${displayWeight(trend, units, 2)} ${units.weight}/week · plan ${displayWeight(plan.levers.weeklyRateKg, units, 2)}` : "Not enough data for a trend yet. Four weigh-ins over at least two weeks will show one."}
         />
         <div className="relative mt-5 h-[100px]">
           <Sparkline values={series.map((p) => p.weight)} color="var(--color-faint)" fill={false} width={440} height={100} className="absolute inset-0 h-full w-full" />

@@ -35,7 +35,7 @@ export default function PrivacyPage() {
       </LegalSection>
       <LegalSection title="How long we keep it">
         <p>
-          Data stays until you delete it. Settings can export a copy of your data, including logs older than the year shown in the app, or clear tracked logs. Deleting the account removes the sign-in user, and the database is set up to delete that user's rows with it. Local demo data stays in the browser until you clear the site data or delete the demo account. If the account is disabled, sign-in stops, including those Settings controls. Where the law still gives you a copy or deletion, write to the support address in the contact section. The terms of service explain when an account can be ended.
+          Data stays until you delete it. Settings can export a copy of your data, including logs older than the year shown in the app, or clear tracked logs. Deleting the account removes the sign-in user, and the database is set up to delete that user's rows with it. Local demo data stays in the browser until you clear the site data or delete the demo account. If the account is disabled, sign-in stops, including those Settings controls, any Stripe subscription is canceled, and we email the account address about that cancellation. Turning the account back on does not restart the subscription. Where the law still gives you a copy or deletion, write to the support address in the contact section. The terms of service explain when an account can be ended.
         </p>
       </LegalSection>
       <LegalSection title="Age">

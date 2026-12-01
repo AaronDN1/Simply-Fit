@@ -139,6 +139,7 @@ export function buildDemoSnapshot(id: string, email: string, name: string): Snap
       },
       onboardedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
       createdAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+      updatedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
     },
     foods,
     cardio,

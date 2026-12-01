@@ -64,7 +64,7 @@ export default function ProgressPage() {
                     {plan && <> · plan {plan.levers.weeklyRateKg > 0 ? "+" : ""}{displayWeight(plan.levers.weeklyRateKg, units, units.weight === "lb" ? 1 : 2)}</>}
                   </>
                 ) : (
-                  "Log a few weigh-ins this week to see your trend."
+                  "Not enough data for a weight trend yet. It appears after four weigh-ins spread over at least two weeks."
                 )}
               </p>
             </div>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Shield } from "lucide-react";
 import { isAdminEmail, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "@/lib/admin";
-import { loadAdminDetail, loadAdminDirectory, updateAdminAccess } from "@/lib/admin-client";
+import { loadAdminDetail, loadAdminDirectory, loadBillingReconcile, updateAdminAccess } from "@/lib/admin-client";
 import { useStore } from "@/lib/store";
 import { GOAL_LABEL } from "@/lib/plan";
 import type { Goal } from "@/lib/types";
@@ -46,6 +46,9 @@ export default function AdminPage() {
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [checkingBilling, setCheckingBilling] = useState(false);
+  const [billingRows, setBillingRows] = useState<{ userId: string; email: string | null; issues: string[] }[]>([]);
+  const [billingNote, setBillingNote] = useState<string | null>(null);
   const hosted = mode === "supabase";
   const [assurance, setAssurance] = useState<"checking" | "required" | "ready">(hosted ? "checking" : "ready");
 
@@ -149,6 +152,24 @@ export default function AdminPage() {
     }
   }
 
+  async function checkBilling() {
+    setCheckingBilling(true);
+    try {
+      const report = await loadBillingReconcile();
+      setBillingRows(report.rows);
+      const modeLabel = report.livemode ? "live" : "test";
+      setBillingNote(
+        report.rows.length
+          ? `Checked ${report.checked} billed account${report.checked === 1 ? "" : "s"} in ${modeLabel} mode.${report.hasMore ? " More billed accounts were not included." : ""}`
+          : `No mismatches in the first ${report.checked} billed account${report.checked === 1 ? "" : "s"} (${modeLabel} mode).${report.hasMore ? " More billed accounts were not included." : ""}`,
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't check billing.", "error");
+    } finally {
+      setCheckingBilling(false);
+    }
+  }
+
   if (!allowed) return null;
 
   const selfId = actor?.id;
@@ -174,6 +195,24 @@ export default function AdminPage() {
         <p className="mb-4 rounded-2xl bg-honey-soft px-4 py-3 text-[13px] leading-relaxed text-honey">
           Local demo: this list is accounts saved in this browser. Hosted accounts appear here once Supabase is connected.
         </p>
+      )}
+
+      {hosted && (
+        <div className="mb-4">
+          <Button variant="secondary" size="sm" onClick={checkBilling} loading={checkingBilling}>
+            Check Stripe billing
+          </Button>
+          {billingNote && <p className="mt-2 text-[13px] leading-relaxed text-muted">{billingNote}</p>}
+          {billingRows.length > 0 && (
+            <ul className="mt-2 space-y-1 text-[13px] leading-relaxed text-clay">
+              {billingRows.map((row) => (
+                <li key={row.userId}>
+                  {row.email || row.userId}: {row.issues.join("; ")}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -245,6 +284,7 @@ export default function AdminPage() {
             mine={selected.id === selfId}
             adminLocked={isAdminEmail(selected.email)}
             confirmDisable={confirmDisable}
+            hosted={hosted}
             busy={busy}
             onConfirmDisable={setConfirmDisable}
             onImpersonate={() => impersonate(selected)}
@@ -272,6 +312,7 @@ function AccountSheet({
   mine,
   adminLocked,
   confirmDisable,
+  hosted,
   busy,
   onConfirmDisable,
   onImpersonate,
@@ -283,6 +324,7 @@ function AccountSheet({
   mine: boolean;
   adminLocked: boolean;
   confirmDisable: boolean;
+  hosted: boolean;
   busy: string | null;
   onConfirmDisable: (value: boolean) => void;
   onImpersonate: () => void;
@@ -329,6 +371,13 @@ function AccountSheet({
             </Button>
           )}
         </div>
+        {confirmDisable && !user.disabledAt && (
+          <p className="text-[12px] leading-relaxed text-muted">
+            {hosted
+              ? "Disabling cancels any Stripe subscription immediately and emails the account. They can't sign in after that. If Stripe or the email fails, the account stays open."
+              : "Local demo: this only marks the browser account. It does not cancel Stripe or send email."}
+          </p>
+        )}
         {(mine || adminLocked) && !user.disabledAt && <p className="text-[12px] text-muted">Allowlisted administrators stay active.</p>}
 
         <div className="flex items-start justify-between gap-3 pt-2">

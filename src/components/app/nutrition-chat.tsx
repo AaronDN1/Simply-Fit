@@ -28,13 +28,13 @@ const SUGGESTIONS = ["2 eggs and a slice of toast for breakfast", "150g white ri
 export const MEAL_LABEL: Record<Meal, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
 
 export function NutritionChat({ date = todayISO(), remaining }: { date?: string; remaining: number }) {
-  const { data, mode, saveFood, updateProfile } = useStore();
+  const { data, mode, saveFoods, updateProfile } = useStore();
   const toast = useToast();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
   const [thinking, setThinking] = useState(false);
-  const [estimate, setEstimate] = useState<{ items: EstimateItem[]; meal: Meal; mealName?: string; engine: string } | null>(null);
+  const [estimate, setEstimate] = useState<{ items: (EstimateItem & { id: string })[]; meal: Meal; mealName?: string; engine: string } | null>(null);
   const [logged, setLogged] = useState<{ calories: number; meal: Meal } | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingMeal, setSavingMeal] = useState(false);
@@ -75,7 +75,14 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
         },
       }, 70_000);
       setMessages((m) => [...m, { id: uid(), role: "assistant", content: res.reply }]);
-      if (res.status === "ready" && res.items.length) setEstimate({ items: res.items, meal: res.meal ?? mealForTime(), mealName: res.mealName, engine: res.engine });
+      if (res.status === "ready" && res.items.length) {
+        setEstimate({
+          items: res.items.map((item) => ({ ...item, id: uid() })),
+          meal: res.meal ?? mealForTime(),
+          mealName: res.mealName,
+          engine: res.engine,
+        });
+      }
     } catch (e) {
       setMessages((m) => [...m, { id: uid(), role: "assistant", content: e instanceof Error ? e.message : "Something went wrong." }]);
     } finally {
@@ -89,9 +96,9 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      for (const it of estimate.items)
-        await saveFood({
-          id: uid(),
+      await saveFoods(
+        estimate.items.map((it) => ({
+          id: it.id,
           date,
           meal: estimate.meal,
           name: it.name,
@@ -100,9 +107,10 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
           proteinG: it.proteinG,
           carbsG: it.carbsG,
           fatG: it.fatG,
-          source: "ai",
+          source: "ai" as const,
           createdAt: now,
-        });
+        })),
+      );
       const total = estimate.items.reduce((s, i) => s + i.calories, 0);
       setLogged({ calories: Math.round(total), meal: estimate.meal });
       setEstimate(null);
@@ -273,8 +281,8 @@ function EstimateCard({
   saving,
   savingMeal,
 }: {
-  estimate: { items: EstimateItem[]; meal: Meal; mealName?: string; engine: string };
-  setEstimate: (e: { items: EstimateItem[]; meal: Meal; mealName?: string; engine: string } | null) => void;
+  estimate: { items: (EstimateItem & { id: string })[]; meal: Meal; mealName?: string; engine: string };
+  setEstimate: (e: { items: (EstimateItem & { id: string })[]; meal: Meal; mealName?: string; engine: string } | null) => void;
   onConfirm: () => void;
   onSave: () => void;
   saving: boolean;

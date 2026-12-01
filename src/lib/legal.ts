@@ -1,7 +1,7 @@
 import type { Settings } from "./types";
 
 /** Bump this when terms or the privacy policy change in a way that needs a new acceptance. */
-export const LEGAL_VERSION = "2026-11-30-2";
+export const LEGAL_VERSION = "2026-11-30-3";
 
 export const LEGAL_ACCEPT_KEY = "simplyfit:legal-accepted";
 

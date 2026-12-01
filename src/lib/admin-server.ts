@@ -4,9 +4,16 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { isAdminEmail, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "./admin";
 import { getRequestUser, getSupabaseAdmin } from "./supabase/server";
 import { aalFromAccessToken } from "./aal";
-import { mapBillingAccount, mapConsent, overlayAuthority, settingsForStorage, type BillingAccountRecord } from "./authority";
+import { mapBillingAccount, mapConsent, overlayAuthority, type BillingAccountRecord } from "./authority";
 import { saveBillingAccount } from "./billing-store";
+import { disableEmailFailedMessage, RECONCILE_LABEL, reconcileIssues, type ReconcileIssue } from "./billing-safety";
+import { sendDisabledAccountEmail } from "./mail";
+import { cancelSubscriptionsForDisable, currentStripeLivemode, describeCustomerBilling } from "./stripe-server";
 import { addDays, todayISO } from "./utils";
+import { loadNewestFirst } from "./account-export";
+import { foodMealRows } from "./meal-log";
+import { isProfileField, saveVersionedProfile } from "./profile-save";
+import { profileFromRow } from "./data/rows";
 import { defaultSettings, type AccountAccess, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type Settings, type Snapshot, type WorkoutLog } from "./types";
 
 type AdminClient = NonNullable<ReturnType<typeof getSupabaseAdmin>>;
@@ -146,6 +153,21 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
   const row = data as Row;
   if (patch.disabledAt && isAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
   const current = await billingFor(admin, id);
+  if (patch.disabledAt) {
+    const email = text(row.email);
+    if (!email) throw new Error("This account has no email, so it was not disabled.");
+    const outcome = await cancelSubscriptionsForDisable(current);
+    try {
+      await sendDisabledAccountEmail(email);
+    } catch (error) {
+      const unconfigured = error instanceof Error && error.message.startsWith("Email isn't configured");
+      if (unconfigured && outcome === "canceled") {
+        throw new Error("Email isn't configured. The subscription was canceled, but the account was not disabled. Set RESEND_API_KEY and EMAIL_FROM, then try again.");
+      }
+      if (unconfigured) throw error;
+      throw new Error(disableEmailFailedMessage(outcome === "canceled"));
+    }
+  }
   await saveBillingAccount(admin, id, {
     plan: patch.plan ?? current?.plan ?? "none",
     disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
@@ -158,6 +180,49 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
     plan: patch.plan ?? null,
     disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null,
   });
+}
+
+export async function reconcileHostedBilling(admin: SupabaseClient, offset: number) {
+  const mode = currentStripeLivemode();
+  if (mode == null) throw new Error("Stripe isn't configured.");
+  const limit = 25;
+  const page = await admin
+    .from("billing_accounts")
+    .select("*")
+    .not("stripe_customer_id", "is", null)
+    .order("updated_at", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (page.error) throw new Error(page.error.message);
+  const accounts = ((page.data ?? []) as Record<string, unknown>[]).map((row) => mapBillingAccount(row)).filter((row): row is BillingAccountRecord => Boolean(row));
+  const ids = accounts.map((account) => account.userId);
+  const profiles = ids.length ? await admin.from("profiles").select("id, email").in("id", ids) : { data: [], error: null };
+  if (profiles.error) throw new Error(profiles.error.message);
+  const emails = new Map<string, string | null>();
+  for (const row of (profiles.data ?? []) as { id?: string; email?: string | null }[]) {
+    if (row.id) emails.set(row.id, row.email ?? null);
+  }
+  const rows: { userId: string; email: string | null; issues: ReconcileIssue[] }[] = [];
+  for (const account of accounts) {
+    if (!account.customerId) continue;
+    const mismatched = account.stripeLivemode != null && account.stripeLivemode !== mode;
+    const described = mismatched ? null : await describeCustomerBilling(account.customerId, account.userId);
+    const issues = reconcileIssues({
+      plan: account.plan,
+      customerId: account.customerId,
+      storedLivemode: account.stripeLivemode,
+      currentLivemode: mode,
+      ownership: described?.ownership ?? "unchecked",
+      liveSubscriptionCount: described?.liveCount ?? 0,
+      stripeTier: described?.tier ?? null,
+    });
+    if (issues.length) rows.push({ userId: account.userId, email: emails.get(account.userId) ?? null, issues });
+  }
+  return {
+    livemode: mode,
+    checked: accounts.length,
+    hasMore: accounts.length === limit,
+    rows: rows.map((row) => ({ ...row, issues: row.issues.map((issue) => RECONCILE_LABEL[issue]) })),
+  };
 }
 
 const toFood = (r: Row): FoodEntry => ({
@@ -210,7 +275,7 @@ function check<T extends { error: { message: string } | null }>(res: T) {
   return res;
 }
 
-export async function actAsUser(admin: SupabaseClient, userId: string, op: string, payload: unknown): Promise<Snapshot | { ok: true }> {
+export async function actAsUser(admin: SupabaseClient, userId: string, op: string, payload: unknown): Promise<Snapshot | { ok: true; updatedAt?: string | null }> {
   const exists = await admin.from("profiles").select("id").eq("id", userId).maybeSingle();
   if (exists.error) throw new Error(exists.error.message);
   if (!exists.data) throw new Error("No account with that id.");
@@ -218,14 +283,20 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
 
   if (op === "load") {
     const since = addDays(todayISO(), -365);
+    const year = (table: "food_entries" | "cardio_entries" | "workout_logs", order: "created_at" | "date") =>
+      loadNewestFirst(async (from, to) => {
+        const res = await admin.from(table).select("*").eq("user_id", userId).gte("date", since).order(order, { ascending: false }).order("id", { ascending: false }).range(from, to);
+        check(res);
+        return (res.data ?? []) as Row[];
+      });
     const [p, f, c, d, w] = await Promise.all([
       admin.from("profiles").select("*").eq("id", userId).maybeSingle(),
-      admin.from("food_entries").select("*").eq("user_id", userId).gte("date", since).order("created_at"),
-      admin.from("cardio_entries").select("*").eq("user_id", userId).gte("date", since).order("created_at"),
+      year("food_entries", "created_at"),
+      year("cardio_entries", "created_at"),
       admin.from("daily_logs").select("*").eq("user_id", userId).gte("date", since).order("date"),
-      admin.from("workout_logs").select("*").eq("user_id", userId).gte("date", since).order("date"),
+      year("workout_logs", "date"),
     ]);
-    [p, f, c, d, w].forEach(check);
+    [p, d].forEach(check);
     const [billing, consent] = await Promise.all([
       admin.from("billing_accounts").select("*").eq("user_id", userId).maybeSingle(),
       admin.from("account_consents").select("accepted_at, version").eq("user_id", userId).maybeSingle(),
@@ -247,35 +318,49 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
       ),
       onboardedAt: text(row.onboarded_at),
       createdAt: text(row.created_at) ?? "",
+      updatedAt: text(row.updated_at),
     };
     return {
       profile,
-      foods: ((f.data ?? []) as Row[]).map(toFood),
-      cardio: ((c.data ?? []) as Row[]).map(toCardio),
+      foods: f.map(toFood),
+      cardio: c.map(toCardio),
       daily: ((d.data ?? []) as Row[]).map(toDaily),
-      workouts: ((w.data ?? []) as Row[]).map(toWorkout),
+      workouts: w.map(toWorkout),
     };
   }
 
   if (op === "saveProfile") {
-    const profile = payload as Profile;
-    check(
-      await admin
-        .from("profiles")
-        .update({
-          display_name: profile.displayName,
-          intake: profile.intake,
-          plan: profile.plan,
-          split: profile.split,
-          settings: settingsForStorage(profile.settings),
-          onboarded_at: profile.onboardedAt,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", userId)
-    );
-    return { ok: true };
+    const body = asRecord(payload);
+    const previous = body.previous as Profile | undefined;
+    const next = body.next as Profile | undefined;
+    const fields = (Array.isArray(body.fields) ? body.fields : []).filter(isProfileField);
+    if (!previous || !next) throw new Error("Missing profile.");
+    const updatedAt = await saveVersionedProfile(previous, next, fields, {
+      async write(expected, row) {
+        let query = admin.from("profiles").update(row).eq("id", userId);
+        if (expected) query = query.eq("updated_at", expected);
+        const res = await query.select("updated_at").maybeSingle();
+        if (res.error) throw new Error(res.error.message);
+        const stamp = (res.data as Row | null)?.updated_at;
+        return typeof stamp === "string" ? stamp : null;
+      },
+      async read() {
+        const res = await admin.from("profiles").select("*").eq("id", userId).maybeSingle();
+        if (res.error) throw new Error(res.error.message);
+        if (!res.data) return null;
+        return profileFromRow(res.data as Row, { id: userId, email: previous.email }, null, null);
+      },
+    });
+    return { ok: true, updatedAt };
   }
 
+  if (op === "saveFoods") {
+    const entries = Array.isArray(payload) ? (payload as FoodEntry[]) : [];
+    if (!entries.length) return { ok: true };
+    const saved = await admin.rpc("save_food_meal", { p_user: userId, p_rows: foodMealRows(entries) });
+    if (saved.error) throw new Error(saved.error.message);
+    return { ok: true };
+  }
   if (op === "upsertFood") {
     const e = payload as FoodEntry;
     check(

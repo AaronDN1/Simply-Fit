@@ -21,3 +21,9 @@ export async function collectPages<T>(
   }
   return { rows, complete: false };
 }
+
+/** Reads every page of a newest-first query, then returns oldest first. A capped read still includes the latest rows. */
+export async function loadNewestFirst<T>(load: (from: number, to: number) => Promise<T[]>): Promise<T[]> {
+  const { rows } = await collectPages(load);
+  return rows.reverse();
+}

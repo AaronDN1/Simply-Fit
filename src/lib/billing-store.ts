@@ -18,6 +18,7 @@ export type BillingPatch = {
   disputed?: boolean;
   refunded?: boolean;
   fraudWarning?: boolean;
+  stripeLivemode?: boolean | null;
 };
 
 function emptyAccount(userId: string): BillingAccountRecord {
@@ -33,6 +34,7 @@ function emptyAccount(userId: string): BillingAccountRecord {
     disputed: false,
     refunded: false,
     fraudWarning: false,
+    stripeLivemode: null,
   };
 }
 
@@ -63,6 +65,7 @@ export async function saveBillingAccount(admin: Admin, userId: string, patch: Bi
   if (patch.disputed !== undefined) row.disputed = patch.disputed;
   if (patch.refunded !== undefined) row.refunded = patch.refunded;
   if (patch.fraudWarning !== undefined) row.fraud_warning = patch.fraudWarning;
+  if (patch.stripeLivemode !== undefined) row.stripe_livemode = patch.stripeLivemode;
   const { error } = await admin.from("billing_accounts").upsert(row, { onConflict: "user_id" });
   if (error) throw new Error(error.message);
 }
@@ -74,6 +77,23 @@ export async function rememberCustomer(admin: Admin, userId: string, customerId:
   const owner = data as { user_id?: string } | null;
   if (owner?.user_id && owner.user_id !== userId) throw new Error("That billing customer is already on another account.");
   await saveBillingAccount(admin, userId, { customerId });
+}
+
+export function missingBillingMigration(error: unknown) {
+  const message = error instanceof Error ? error.message : typeof error === "object" && error && "message" in error ? String((error as { message?: unknown }).message ?? "") : "";
+  return /claim_billing_checkout|release_billing_checkout|stripe_livemode|stripe_events_status|schema cache|PGRST202/i.test(message);
+}
+
+/** One checkout at a time. A claim older than two minutes can be taken over. */
+export async function claimCheckout(admin: Admin, userId: string, token: string) {
+  const { data, error } = await admin.rpc("claim_billing_checkout", { p_user: userId, p_token: token });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
+export async function releaseCheckout(admin: Admin, userId: string, token: string) {
+  const { error } = await admin.rpc("release_billing_checkout", { p_user: userId, p_token: token });
+  if (error) throw new Error(error.message);
 }
 
 export async function recordConsent(admin: Admin, userId: string) {

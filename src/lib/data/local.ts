@@ -1,7 +1,8 @@
 "use client";
 
+import { commitProfileSave } from "../profile-save";
 import type { DataAdapter } from "./adapter";
-import { defaultSettings, type Profile, type Snapshot } from "../types";
+import { defaultSettings, type Snapshot } from "../types";
 
 const key = (userId: string) => `simplyfit:data:${userId}`;
 
@@ -17,6 +18,7 @@ export function emptySnapshot(id: string, email: string, displayName = ""): Snap
       settings: structuredClone(defaultSettings),
       onboardedAt: null,
       createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     },
     foods: [],
     cardio: [],
@@ -28,7 +30,10 @@ export function emptySnapshot(id: string, email: string, displayName = ""): Snap
 export function readLocalSnapshot(userId: string): Snapshot | null {
   try {
     const raw = localStorage.getItem(key(userId));
-    return raw ? (JSON.parse(raw) as Snapshot) : null;
+    if (!raw) return null;
+    const snap = JSON.parse(raw) as Snapshot;
+    if (snap.profile && !snap.profile.updatedAt) snap.profile.updatedAt = snap.profile.createdAt || new Date().toISOString();
+    return snap;
   } catch {
     return null;
   }
@@ -59,8 +64,13 @@ export function createLocalAdapter(user: { id: string; email: string; name?: str
       save();
       return structuredClone(snap);
     },
-    async saveProfile(profile: Profile) {
-      snap.profile = structuredClone(profile);
+    async saveProfile(previous, next, fields) {
+      snap.profile = commitProfileSave(snap.profile, previous, next, fields, new Date().toISOString());
+      save();
+      return snap.profile.updatedAt;
+    },
+    async saveFoods(entries) {
+      for (const entry of entries) upsert(snap.foods, entry);
       save();
     },
     async upsertFood(entry) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { changedProfileFields, newerStamp, ProfileConflictError, revertProfileFields } from "./profile-save";
 import { defaultSettings, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type Snapshot, type WorkoutLog } from "./types";
 import { ageBlockMessage, isEligibleAge } from "./legal";
 import type { DataAdapter } from "./data/adapter";
@@ -27,6 +28,7 @@ interface StoreValue {
   data: Snapshot;
   updateProfile: (patch: Partial<Profile> | ((p: Profile) => Partial<Profile>)) => Promise<void>;
   saveFood: (e: FoodEntry) => Promise<void>;
+  saveFoods: (entries: FoodEntry[]) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
   saveCardio: (e: CardioEntry) => Promise<void>;
   deleteCardio: (id: string) => Promise<void>;
@@ -53,6 +55,7 @@ const EMPTY: Snapshot = {
     settings: structuredClone(defaultSettings),
     onboardedAt: null,
     createdAt: "",
+    updatedAt: null,
   },
   foods: [],
   cardio: [],
@@ -62,6 +65,17 @@ const EMPTY: Snapshot = {
 
 function assertHealthAge(profile: Profile) {
   if (!isEligibleAge(profile.intake?.age)) throw new Error(ageBlockMessage());
+}
+
+function restoreById<T extends { id: string }>(current: T[], previous: T[], ids: string[]) {
+  const wanted = new Set(ids);
+  return [...current.filter((item) => !wanted.has(item.id)), ...previous.filter((item) => wanted.has(item.id))];
+}
+
+function restoreDaily(current: DailyLog[], previous: DailyLog[], date: string) {
+  const prior = previous.find((entry) => entry.date === date);
+  const rest = current.filter((entry) => entry.date !== date);
+  return prior ? [...rest, prior] : rest;
 }
 
 export function emptyDaily(date: string): DailyLog {
@@ -133,18 +147,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [load]);
 
-  /** Optimistic update + write-through. Rolls back if persistence fails. */
-  const mutate = useCallback(async (next: (s: Snapshot) => Snapshot, persist: (a: DataAdapter) => Promise<void>) => {
-    const prev = dataRef.current;
-    const updated = next(prev);
+  /** Optimistic update + write-through. A failed save restores only the records that save changed. */
+  const mutate = useCallback(async (
+    next: (s: Snapshot) => Snapshot,
+    persist: (a: DataAdapter) => Promise<void>,
+    revert: (current: Snapshot, previous: Snapshot) => Snapshot,
+  ) => {
+    const previous = dataRef.current;
+    const updated = next(previous);
     dataRef.current = updated;
     setData(updated);
     if (!adapter.current) return;
     try {
       await persist(adapter.current);
     } catch (e) {
-      dataRef.current = prev;
-      setData(prev);
+      const rolled = revert(dataRef.current, previous);
+      dataRef.current = rolled;
+      setData(rolled);
       throw e instanceof Error ? e : new Error("Couldn't save that change.");
     }
   }, []);
@@ -163,35 +182,112 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       impersonating,
       data,
       updateProfile: async (patch) => {
-        const p = { ...dataRef.current.profile, ...(typeof patch === "function" ? patch(dataRef.current.profile) : patch) };
-        if (p.intake && !isEligibleAge(p.intake.age)) throw new Error(ageBlockMessage());
-        await mutate((s) => ({ ...s, profile: p }), (a) => a.saveProfile(p));
+        const before = dataRef.current.profile;
+        const patchObject = typeof patch === "function" ? patch(before) : patch;
+        const nextProfile = { ...before, ...patchObject };
+        if (nextProfile.intake && !isEligibleAge(nextProfile.intake.age)) throw new Error(ageBlockMessage());
+        const fields = changedProfileFields(before, nextProfile);
+        const applyPatch = (current: Profile) => ({ ...current, ...patchObject });
+        if (!fields.length) {
+          const profile = applyPatch(dataRef.current.profile);
+          dataRef.current = { ...dataRef.current, profile };
+          setData(dataRef.current);
+          return;
+        }
+        try {
+          await mutate(
+            (s) => ({ ...s, profile: applyPatch(s.profile) }),
+            async (a) => {
+              const updatedAt = await a.saveProfile(before, nextProfile, fields);
+              if (!updatedAt) return;
+              const current = dataRef.current;
+              const profile = { ...current.profile, updatedAt: newerStamp(current.profile.updatedAt, updatedAt) };
+              dataRef.current = { ...current, profile };
+              setData(dataRef.current);
+            },
+            (current, previous) => ({
+              ...current,
+              profile: revertProfileFields(
+                { ...current.profile, ...("email" in patchObject ? { email: previous.profile.email } : {}) },
+                previous.profile,
+                fields,
+              ),
+            }),
+          );
+        } catch (e) {
+          if (e instanceof ProfileConflictError) {
+            try {
+              await load();
+            } catch {
+              // The conflict message is the one the screen should show.
+            }
+          }
+          throw e;
+        }
       },
       saveFood: (e) => {
         assertHealthAge(dataRef.current.profile);
-        return mutate((s) => ({ ...s, foods: upsert(s.foods, e) }), (a) => a.upsertFood(e));
+        return mutate(
+          (s) => ({ ...s, foods: upsert(s.foods, e) }),
+          (a) => a.upsertFood(e),
+          (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, [e.id]) }),
+        );
       },
-      deleteFood: (id) => mutate((s) => ({ ...s, foods: s.foods.filter((f) => f.id !== id) }), (a) => a.deleteFood(id)),
+      saveFoods: (entries) => {
+        assertHealthAge(dataRef.current.profile);
+        const ids = entries.map((entry) => entry.id);
+        return mutate(
+          (s) => ({ ...s, foods: entries.reduce((foods, entry) => upsert(foods, entry), s.foods) }),
+          (a) => a.saveFoods(entries),
+          (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, ids) }),
+        );
+      },
+      deleteFood: (id) => mutate(
+        (s) => ({ ...s, foods: s.foods.filter((f) => f.id !== id) }),
+        (a) => a.deleteFood(id),
+        (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, [id]) }),
+      ),
       saveCardio: (e) => {
         assertHealthAge(dataRef.current.profile);
-        return mutate((s) => ({ ...s, cardio: upsert(s.cardio, e) }), (a) => a.upsertCardio(e));
+        return mutate(
+          (s) => ({ ...s, cardio: upsert(s.cardio, e) }),
+          (a) => a.upsertCardio(e),
+          (current, previous) => ({ ...current, cardio: restoreById(current.cardio, previous.cardio, [e.id]) }),
+        );
       },
-      deleteCardio: (id) => mutate((s) => ({ ...s, cardio: s.cardio.filter((c) => c.id !== id) }), (a) => a.deleteCardio(id)),
+      deleteCardio: (id) => mutate(
+        (s) => ({ ...s, cardio: s.cardio.filter((c) => c.id !== id) }),
+        (a) => a.deleteCardio(id),
+        (current, previous) => ({ ...current, cardio: restoreById(current.cardio, previous.cardio, [id]) }),
+      ),
       saveDaily: async (date, patch) => {
         assertHealthAge(dataRef.current.profile);
         const cur = dataRef.current.daily.find((d) => d.date === date) ?? emptyDaily(date);
         const log = { ...cur, ...patch, date };
         await mutate(
           (s) => ({ ...s, daily: s.daily.some((d) => d.date === date) ? s.daily.map((d) => (d.date === date ? log : d)) : [...s.daily, log] }),
-          (a) => a.upsertDaily(log)
+          (a) => a.upsertDaily(log),
+          (current, previous) => ({ ...current, daily: restoreDaily(current.daily, previous.daily, date) }),
         );
       },
       saveWorkout: (log) => {
         assertHealthAge(dataRef.current.profile);
-        return mutate((s) => ({ ...s, workouts: upsert(s.workouts, log) }), (a) => a.upsertWorkout(log));
+        return mutate(
+          (s) => ({ ...s, workouts: upsert(s.workouts, log) }),
+          (a) => a.upsertWorkout(log),
+          (current, previous) => ({ ...current, workouts: restoreById(current.workouts, previous.workouts, [log.id]) }),
+        );
       },
-      deleteWorkout: (id) => mutate((s) => ({ ...s, workouts: s.workouts.filter((w) => w.id !== id) }), (a) => a.deleteWorkout(id)),
-      clearData: () => mutate((s) => ({ ...s, foods: [], cardio: [], daily: [], workouts: [] }), (a) => a.clearAll()),
+      deleteWorkout: (id) => mutate(
+        (s) => ({ ...s, workouts: s.workouts.filter((w) => w.id !== id) }),
+        (a) => a.deleteWorkout(id),
+        (current, previous) => ({ ...current, workouts: restoreById(current.workouts, previous.workouts, [id]) }),
+      ),
+      clearData: () => mutate(
+        (s) => ({ ...s, foods: [], cardio: [], daily: [], workouts: [] }),
+        (a) => a.clearAll(),
+        (current, previous) => ({ ...current, foods: previous.foods, cardio: previous.cardio, daily: previous.daily, workouts: previous.workouts }),
+      ),
       loadDemoData: async () => {
         if (!user || authMode !== "demo") return;
         const snap = buildDemoSnapshot(user.id, user.email, user.name || "Alex");

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { authCookieOptions, REMEMBER_COOKIE } from "./lib/session-cookie";
 
 const PROTECTED = ["/today", "/nutrition", "/training", "/activity", "/progress", "/plan", "/settings", "/onboarding", "/admin"];
 const AUTH_PAGES = ["/login", "/signup"];
@@ -15,9 +16,11 @@ export async function proxy(request: NextRequest) {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {
-        list.forEach(({ name, value }) => request.cookies.set(name, value));
+        const persistent = request.cookies.get(REMEMBER_COOKIE)?.value !== "0";
+        const cookies = list.map(({ name, value, options }) => ({ name, value, options: authCookieOptions(options, persistent) }));
+        cookies.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
-        list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
   });

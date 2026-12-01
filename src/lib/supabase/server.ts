@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { authCookieOptions, REMEMBER_COOKIE } from "../session-cookie";
 import { SUPABASE_ANON_KEY, SUPABASE_URL, isSupabaseConfigured } from "./config";
 
 export async function getSupabaseServer() {
@@ -12,7 +13,8 @@ export async function getSupabaseServer() {
       getAll: () => store.getAll(),
       setAll: (list) => {
         try {
-          list.forEach(({ name, value, options }) => store.set(name, value, options));
+          const persistent = store.get(REMEMBER_COOKIE)?.value !== "0";
+          list.forEach(({ name, value, options }) => store.set(name, value, authCookieOptions(options, persistent)));
         } catch {
           // Called from a Server Component; the proxy refreshes the session instead.
         }

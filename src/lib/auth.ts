@@ -8,6 +8,7 @@ import { isAdminEmail } from "./admin";
 import { preferredOrigin } from "./site-url";
 import { safeInternalPath } from "./redirect";
 import { readImpersonation, writeImpersonation } from "./impersonation";
+import { writeRememberPreference } from "./session-cookie";
 
 export interface AuthUser {
   id: string;
@@ -29,7 +30,6 @@ interface DemoAccount {
 }
 const ACCOUNTS_KEY = "simplyfit:accounts";
 const SESSION_KEY = "simplyfit:session";
-const SUPABASE_REMEMBER_KEY = "simplyfit:supabase-remember";
 
 async function hash(pw: string) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`simplyfit:${pw}`));
@@ -53,12 +53,6 @@ function storedSessionId() {
   return localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
 }
 
-function clearSupabasePersistence() {
-  for (const key of Object.keys(localStorage)) {
-    if (key.startsWith("sb-") && key.endsWith("-auth-token")) localStorage.removeItem(key);
-  }
-}
-
 function saveDemoSession(id: string, remember: boolean) {
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
@@ -73,10 +67,6 @@ function siteUrl() {
 
 /** The account that actually signed in. Impersonation does not change this. */
 export async function getSessionUser(): Promise<AuthUser | null> {
-  if (sessionStorage.getItem(SUPABASE_REMEMBER_KEY) === "0") {
-    clearSupabasePersistence();
-    sessionStorage.removeItem(SUPABASE_REMEMBER_KEY);
-  }
   const sb = getSupabaseBrowser();
   if (sb) {
     // Read the cookie session. getUser() would refresh the token, and the proxy already does that on navigation.
@@ -130,6 +120,7 @@ export async function signUpWithEmail(email: string, password: string, name: str
   const sb = getSupabaseBrowser();
   const safeNext = safeInternalPath(next, "/onboarding");
   if (sb) {
+    writeRememberPreference(true);
     const { data, error } = await sb.auth.signUp({
       email,
       password,
@@ -149,12 +140,12 @@ export async function signUpWithEmail(email: string, password: string, name: str
 export async function signInWithEmail(email: string, password: string, remember = true) {
   const sb = getSupabaseBrowser();
   if (sb) {
+    writeRememberPreference(remember);
     const { error } = await sb.auth.signInWithPassword({ email, password });
     if (error) {
       const banned = /banned|disabled/i.test(error.message);
       throw new Error(banned ? "This account is disabled." : error.message === "Invalid login credentials" ? "That email and password don't match." : error.message);
     }
-    if (!remember) clearSupabasePersistence();
     return;
   }
   const acc = readAccounts().find((a) => a.email.toLowerCase() === email.toLowerCase());
@@ -166,7 +157,7 @@ export async function signInWithEmail(email: string, password: string, remember 
 export async function signInWithGoogle(next = "/today", remember = true) {
   const sb = getSupabaseBrowser();
   if (!sb) throw new Error("Google sign-in needs Supabase to be configured. Use email to try the local demo.");
-  sessionStorage.setItem(SUPABASE_REMEMBER_KEY, remember ? "1" : "0");
+  writeRememberPreference(remember);
   const safeNext = safeInternalPath(next, "/today");
   const { error } = await sb.auth.signInWithOAuth({
     provider: "google",

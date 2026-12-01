@@ -68,5 +68,6 @@ export function profileFromRow(
     ),
     onboardedAt: typeof row.onboarded_at === "string" ? row.onboarded_at : null,
     createdAt: String(row.created_at),
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
   };
 }

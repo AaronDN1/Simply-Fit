@@ -2,9 +2,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DataAdapter } from "./adapter";
-import { settingsForStorage } from "../authority";
+import { loadNewestFirst } from "../account-export";
+import { foodMealRows } from "../meal-log";
+import { saveVersionedProfile } from "../profile-save";
 import { profileFromRow, toCardio, toDaily, toFood, toWorkout } from "./rows";
-import { defaultSettings, type Profile } from "../types";
+import { defaultSettings, type FoodEntry, type Profile } from "../types";
 import { addDays, todayISO } from "../utils";
 
 type Row = Record<string, unknown>;
@@ -22,16 +24,22 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
 
   return {
     async load() {
+      const year = (table: "food_entries" | "cardio_entries" | "workout_logs", order: "created_at" | "date") =>
+        loadNewestFirst(async (from, to) => {
+          const res = await supabase.from(table).select("*").eq("user_id", uid).gte("date", since).order(order, { ascending: false }).order("id", { ascending: false }).range(from, to);
+          check(res);
+          return (res.data ?? []) as Row[];
+        });
       const [p, f, c, d, w, billing, consent] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
-        supabase.from("food_entries").select("*").eq("user_id", uid).gte("date", since).order("created_at"),
-        supabase.from("cardio_entries").select("*").eq("user_id", uid).gte("date", since).order("created_at"),
+        year("food_entries", "created_at"),
+        year("cardio_entries", "created_at"),
         supabase.from("daily_logs").select("*").eq("user_id", uid).gte("date", since).order("date"),
-        supabase.from("workout_logs").select("*").eq("user_id", uid).gte("date", since).order("date"),
+        year("workout_logs", "date"),
         supabase.from("billing_accounts").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("account_consents").select("accepted_at, version").eq("user_id", uid).maybeSingle(),
       ]);
-      [p, f, c, d, w, billing, consent].forEach(check);
+      [p, d, billing, consent].forEach(check);
 
       let row = p.data as Row | null;
       if (!row) {
@@ -51,27 +59,33 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
       );
       return {
         profile,
-        foods: (f.data ?? []).map(toFood),
-        cardio: (c.data ?? []).map(toCardio),
+        foods: f.map(toFood),
+        cardio: c.map(toCardio),
         daily: (d.data ?? []).map(toDaily),
-        workouts: (w.data ?? []).map(toWorkout),
+        workouts: w.map(toWorkout),
       };
     },
-    async saveProfile(pr) {
-      check(
-        await supabase
-          .from("profiles")
-          .update({
-            display_name: pr.displayName,
-            intake: pr.intake,
-            plan: pr.plan,
-            split: pr.split,
-            settings: settingsForStorage(pr.settings),
-            onboarded_at: pr.onboardedAt,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", uid)
-      );
+    async saveProfile(previous, next, fields) {
+      return saveVersionedProfile(previous, next, fields, {
+        async write(expected, row) {
+          let query = supabase.from("profiles").update(row).eq("id", uid);
+          if (expected) query = query.eq("updated_at", expected);
+          const res = await query.select("updated_at").maybeSingle();
+          if (res.error) throw new Error(res.error.message);
+          const stamp = res.data?.updated_at;
+          return typeof stamp === "string" ? stamp : null;
+        },
+        async read() {
+          const res = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
+          if (res.error) throw new Error(res.error.message);
+          if (!res.data) return null;
+          return profileFromRow(res.data as Row, { id: uid, email: previous.email }, null, null);
+        },
+      });
+    },
+    async saveFoods(entries: FoodEntry[]) {
+      if (!entries.length) return;
+      check(await supabase.rpc("save_food_meal", { p_user: uid, p_rows: foodMealRows(entries) }));
     },
     async upsertFood(e) {
       check(

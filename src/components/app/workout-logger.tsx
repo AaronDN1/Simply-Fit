@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
 import type { SetLog, WorkoutDay, WorkoutLog } from "@/lib/types";
 import { displayWeight, inputWeightToKg } from "@/lib/units";
-import { e1rm, emptySets, EXERCISE_BY_ID, exerciseHistory, swapOptions, TOOLS_FOR } from "@/lib/workouts";
+import { e1rm, emptySets, EXERCISE_BY_ID, exerciseHistory, swapOptions, syncRotation, TOOLS_FOR } from "@/lib/workouts";
 import { cn, todayISO, uid } from "@/lib/utils";
 
 export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog | undefined }) {
@@ -112,12 +112,13 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
     const to = EXERCISE_BY_ID[toId];
     await update((current) => current.map((s) => (s.exerciseId === fromId ? { ...s, exerciseId: to.id, exerciseName: to.name, done: false, weightKg: 0 } : s)));
     if (alsoSplit && data.profile.split) {
+      const days = data.profile.split.days.map((d) => (d.id !== day.id ? d : { ...d, exercises: d.exercises.map((e) => (e.exerciseId === fromId ? { ...e, exerciseId: to.id, name: to.name } : e)) }));
       await updateProfile({
-        split: {
+        split: syncRotation({
           ...data.profile.split,
           source: data.profile.split.source === "recommended" ? "custom" : data.profile.split.source,
-          days: data.profile.split.days.map((d) => (d.id !== day.id ? d : { ...d, exercises: d.exercises.map((e) => (e.exerciseId === fromId ? { ...e, exerciseId: to.id, name: to.name } : e)) })),
-        },
+          days,
+        }),
       });
     }
     setSwapFor(null);

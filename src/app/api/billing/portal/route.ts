@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
-import { assertOwnedCustomer, billingFailure, createPortal, getStripe, publicOrigin } from "@/lib/stripe-server";
-import { readBillingAccount } from "@/lib/billing-store";
+import { assertOwnedCustomer, billingFailure, createPortal, currentStripeLivemode, getStripe, publicOrigin } from "@/lib/stripe-server";
+import { readBillingAccount, saveBillingAccount } from "@/lib/billing-store";
 import type { BillingAccountRecord } from "@/lib/authority";
 
 export const runtime = "nodejs";
@@ -21,11 +21,18 @@ export async function POST(req: Request) {
   }
   const customerId = account.customerId;
   if (!customerId) return NextResponse.json({ error: "There's no subscription on this account yet." }, { status: 400 });
+  const mode = currentStripeLivemode();
+  if (account.stripeLivemode != null && mode != null && account.stripeLivemode !== mode) {
+    return NextResponse.json({ error: "This account is billed in the other Stripe mode. Reconcile it before opening the billing portal." }, { status: 409 });
+  }
 
   try {
     const owned = await assertOwnedCustomer(customerId, auth.user.id);
     if (owned === "mismatch") return NextResponse.json({ error: "Billing for this account doesn't match Stripe." }, { status: 403 });
-    if (owned !== "ok") return NextResponse.json({ error: "There's no subscription on this account yet." }, { status: 400 });
+    if (owned !== "ok") {
+      return NextResponse.json({ error: "The saved billing customer isn't in this Stripe mode. Reconcile it before opening the billing portal." }, { status: 409 });
+    }
+    if (account.stripeLivemode == null && mode != null) await saveBillingAccount(admin, auth.user.id, { stripeLivemode: mode });
     const origin = publicOrigin(req.url);
     const url = await createPortal(customerId, `${origin}/settings`);
     if (!url) return NextResponse.json({ error: "Couldn't open the billing portal." }, { status: 502 });

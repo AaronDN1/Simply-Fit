@@ -31,19 +31,40 @@ export function cardioMinutesWeek(cardio: CardioEntry[], end = todayISO()) {
   return cardio.filter((c) => days.has(c.date)).reduce((s, c) => s + c.minutes, 0);
 }
 
-/** Planned cardio for a given day: spread the weekly target over non-rest days first. */
+function spreadMinutes(total: number, count: number) {
+  if (count <= 0 || total <= 0) return [];
+  const base = Math.floor(total / count / 5) * 5;
+  const amounts = Array.from({ length: count }, () => base);
+  let left = total - base * count;
+  let index = 0;
+  while (left > 0) {
+    const add = Math.min(5, left);
+    amounts[index % count] += add;
+    left -= add;
+    index += 1;
+  }
+  return amounts;
+}
+
+/** Monday-start week. Rest days are filled first, and the minutes add up to the weekly target. */
+export function plannedCardioWeek(plan: Plan | null, split: Split | null, date: string) {
+  const weekly = plan?.levers.cardioMinutesPerWeek ?? 0;
+  if (!weekly) return [];
+  const monday = addDays(date, -weekdayIndex(date));
+  const dates = Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const sessions = Math.min(dates.length, Math.max(2, Math.round(weekly / 30)));
+  const chosen = dates
+    .map((day) => ({ date: day, rest: Boolean(dayForDate(split, day)?.isRest) }))
+    .sort((a, b) => Number(b.rest) - Number(a.rest) || a.date.localeCompare(b.date))
+    .slice(0, sessions)
+    .map((day) => day.date)
+    .sort();
+  const minutes = spreadMinutes(weekly, chosen.length);
+  return chosen.map((day, index) => ({ date: day, minutes: minutes[index] ?? 0 }));
+}
+
 export function plannedCardioOn(plan: Plan | null, split: Split | null, date: string) {
-  if (!plan) return 0;
-  const weekly = plan.levers.cardioMinutesPerWeek;
-  if (!weekly) return 0;
-  const sessions = Math.min(7, Math.max(2, Math.round(weekly / 30)));
-  const per = Math.round(weekly / sessions / 5) * 5;
-  // Prefer rest days first, then lighter days, so cardio doesn't stack on hard lifting days.
-  const order = split
-    ? [...split.days.map((d, i) => ({ i, rest: d.isRest }))].sort((a, b) => Number(b.rest) - Number(a.rest)).map((x) => x.i)
-    : [0, 2, 4, 6, 1, 3, 5];
-  const chosen = new Set(order.slice(0, sessions));
-  return chosen.has(weekdayIndex(date)) ? per : 0;
+  return plannedCardioWeek(plan, split, date).find((day) => day.date === date)?.minutes ?? 0;
 }
 
 export function dailyFor(daily: DailyLog[], date: string) {
@@ -69,12 +90,24 @@ export function weightSeries(daily: DailyLog[], days = 56) {
   return out;
 }
 
-/** Weekly trend (kg/week) from linear regression over the rolling average. */
-export function weightTrend(daily: DailyLog[], days = 21) {
-  const pts = weightSeries(daily, days)
-    .map((p, i) => ({ x: i, y: p.avg }))
-    .filter((p): p is { x: number; y: number } => p.y != null);
-  if (pts.length < 4) return null;
+function dayNumber(iso: string) {
+  return Math.floor(new Date(`${iso}T00:00:00Z`).getTime() / 86_400_000);
+}
+
+/** Weekly trend (kg/week) from distinct weigh-ins. The chart average does not count as extra points. */
+export function weightTrend(daily: DailyLog[], days = 21, end = todayISO()) {
+  const start = addDays(end, -(days - 1));
+  const byDate = new Map<string, number>();
+  for (const log of daily) {
+    if (log.weightKg == null || log.date < start || log.date > end) continue;
+    byDate.set(log.date, log.weightKg);
+  }
+  const dates = [...byDate.keys()].sort();
+  if (dates.length < 4) return null;
+  const span = dayNumber(dates[dates.length - 1]!) - dayNumber(dates[0]!);
+  if (span < 14) return null;
+  const origin = dayNumber(dates[0]!);
+  const pts = dates.map((date) => ({ x: dayNumber(date) - origin, y: byDate.get(date)! }));
   const n = pts.length;
   const mx = pts.reduce((s, p) => s + p.x, 0) / n;
   const my = pts.reduce((s, p) => s + p.y, 0) / n;
@@ -177,7 +210,7 @@ export function weeklyReview(
   const w = workoutCompletion(data.workouts, profile.split, 7, profile.onboardedAt);
   const steps = average(stepSeries(data.daily, 7));
   const sleep = average(sleepSeries(data.daily, 7));
-  const trend = weightTrend(data.daily, 14);
+  const trend = weightTrend(data.daily);
 
   const wins: string[] = [];
   if (w.completed) wins.push(`${w.completed} workout${w.completed === 1 ? "" : "s"} completed`);
@@ -191,11 +224,16 @@ export function weeklyReview(
       : "This week was light on logged data. That's okay. Logging even a few meals and one workout next week will make the picture clearer.",
   });
 
-  if (trend != null && plan) {
+  if (trend == null) {
+    lines.push({
+      title: "Weight trend",
+      body: "Not enough data for a weight trend yet. It appears after four weigh-ins spread over at least two weeks.",
+    });
+  } else if (plan) {
     const t = displayWeight(trend, units, 2);
     const p = plan.levers.weeklyRateKg;
     const diff = trend - p;
-    let body = `Your 7-day average is moving about ${t > 0 ? "+" : ""}${t} ${units.weight}/week. `;
+    let body = `Your weigh-ins are moving about ${t > 0 ? "+" : ""}${t} ${units.weight}/week. `;
     if (Math.abs(diff) < 0.15) body += "That's right in line with your plan.";
     else if ((p < 0 && trend > p) || (p > 0 && trend < p))
       body += "That's a bit slower than planned. Water and digestion can mask progress for a week or two, so give it another week before changing anything.";

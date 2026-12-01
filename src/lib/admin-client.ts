@@ -31,6 +31,10 @@ export async function loadAdminDetail(mode: "demo" | "supabase", id: string): Pr
   return adminFetch<AdminUserDetail>(`/api/admin/users/${id}`);
 }
 
+export async function loadBillingReconcile(offset = 0): Promise<{ livemode: boolean; checked: number; hasMore: boolean; rows: { userId: string; email: string | null; issues: string[] }[] }> {
+  return adminFetch(`/api/admin/billing/reconcile?offset=${offset}`);
+}
+
 export async function updateAdminAccess(mode: "demo" | "supabase", id: string, patch: Partial<AccountAccess>) {
   if (mode === "demo") {
     setLocalAccountAccess(id, patch);

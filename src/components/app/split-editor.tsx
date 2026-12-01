@@ -14,7 +14,7 @@ import { WorkoutCheckoff } from "@/components/app/workout-checkoff";
 import { useStore } from "@/lib/store";
 import { apiPost } from "@/lib/api";
 import type { PlannedExercise, Split, WorkoutDay } from "@/lib/types";
-import { BASIC_TEMPLATES, EXERCISES, plannedFrom, recommendedSplit, templateSplit, TOOLS_FOR } from "@/lib/workouts";
+import { BASIC_TEMPLATES, EXERCISES, dayForDate, plannedFrom, recommendedSplit, rotationSummary, syncRotation, templateSplit, TOOLS_FOR } from "@/lib/workouts";
 import { cn, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
 import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
 
@@ -27,7 +27,8 @@ export function SplitEditor() {
     [data.profile.split, intake, data.profile.plan?.levers.liftingDays]
   );
   const [split, setSplit] = useState<Split>(saved);
-  const [openDay, setOpenDay] = useState<number | null>(weekdayIndex(todayISO()));
+  const todayScheduled = dayForDate(saved, todayISO());
+  const [openDay, setOpenDay] = useState<number | null>(todayScheduled ? Math.max(0, saved.days.findIndex((day) => day.id === todayScheduled.id)) : weekdayIndex(todayISO()));
   const [picker, setPicker] = useState<number | null>(null);
   const [ai, setAi] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,7 +49,7 @@ export function SplitEditor() {
   async function save() {
     setSaving(true);
     try {
-      await updateProfile({ split });
+      await updateProfile({ split: syncRotation(split) });
       toast("Training week saved");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save", "error");
@@ -58,7 +59,7 @@ export function SplitEditor() {
   }
 
   const trainingDays = split.days.filter((d) => !d.isRest).length;
-  const todayDay = split.days[weekdayIndex(todayISO())];
+  const todayDay = dayForDate(split, todayISO());
   const todayLog = data.workouts.find((w) => w.date === todayISO());
 
   return (
@@ -70,7 +71,7 @@ export function SplitEditor() {
             <Badge tone={split.source === "ai" ? "sky" : split.source === "custom" ? "honey" : "accent"}>{split.source === "ai" ? "AI-built" : split.source === "custom" ? "Custom" : "Recommended"}</Badge>
           </p>
           <p className="text-[13px] text-muted">
-            {split.rotation ? `${trainingDays} training-day rotation · rest as needed` : `${trainingDays} training days · ${7 - trainingDays} rest`}
+            {split.rotation ? rotationSummary(split) : `${trainingDays} training days · ${7 - trainingDays} rest`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -213,7 +214,7 @@ export function SplitEditor() {
         onClose={() => setAi(false)}
         current={split}
         onApply={async (s) => {
-          const next = s.rotation ? { ...s, rotation: { ...s.rotation, startDate: todayISO(), days: s.days } } : s;
+          const next = syncRotation(s.rotation ? { ...s, rotation: { ...s.rotation, startDate: todayISO(), days: s.days } } : s);
           setSplit(next);
           await updateProfile({ split: next });
           toast("AI plan saved for your rotation");
