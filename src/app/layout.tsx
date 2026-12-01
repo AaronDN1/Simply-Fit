@@ -10,7 +10,7 @@ const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["nor
 
 export const metadata: Metadata = {
   title: { default: "Simply Fit | Plan less. Do more.", template: "%s · Simply Fit" },
-  description: "AI builds your food, training, and recovery plan, then handles the daily math so you can just do the work.",
+  description: "Your food, training, and recovery plan is calculated from your answers. AI estimates meals, and the app handles the daily math.",
   applicationName: "Simply Fit",
 };
 

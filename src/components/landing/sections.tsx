@@ -44,14 +44,14 @@ function SectionHead({ kicker, title, body }: { kicker: string; title: React.Rea
 
 export function HowItWorks() {
   const steps = [
-    { n: "01", title: "Tell us how you actually live", body: "Schedule, training, steps, sleep, food, and the goal you're working toward. Skip anything that doesn't apply. AI works with what you give it." },
-    { n: "02", title: "AI builds one clear plan", body: "Calories, macros, training days, cardio, steps, and sleep. Calculated for you, with a plain reason for each number." },
+    { n: "01", title: "Tell us how you actually live", body: "Schedule, training, steps, sleep, food, and the goal you're working toward. Skip anything that doesn't apply. The plan uses what you give it." },
+    { n: "02", title: "One clear plan, calculated for you", body: "Calories, macros, training days, cardio, steps, and sleep come from your answers, with a plain reason for each number." },
     { n: "03", title: "You just do today", body: "Open the app and see what matters right now. Type a meal in a sentence. AI handles the numbers. You tick off the sets." },
   ];
   return (
     <section id="how-it-works" className="scroll-mt-20 px-5 py-24 sm:px-8 sm:py-32">
       <div className="mx-auto max-w-6xl">
-        <SectionHead kicker="How it works" title={<>Three steps. Then it's just your day.</>} body="You answer a few questions. AI does the planning math, then explains it in plain language so you always know why." />
+        <SectionHead kicker="How it works" title={<>Three steps. Then it's just your day.</>} body="You answer a few questions. The plan is calculated from those answers and explained in plain language. AI estimates meals when you log them." />
         <div className="mt-14 grid gap-px overflow-hidden rounded-[28px] border border-line bg-line md:grid-cols-3">
           {steps.map((s, i) => (
             <Reveal key={s.n} delay={i * 0.08} className="bg-surface p-7 sm:p-8">
@@ -95,7 +95,7 @@ export function PlansSection() {
         <SectionHead
           kicker="Personalized plans"
           title={<>A plan built around your life, not a template.</>}
-          body="Want more food? Less cardio? A gentler pace? Move a slider. AI shows exactly what changes, in plain language. You don't do the math."
+          body="Want more food? Less cardio? A gentler pace? Move a slider. The plan shows exactly what changes, in plain language. You don't do the math."
         />
         <Reveal delay={0.1}>
           <div className="rounded-[28px] border border-line bg-surface p-6 shadow-[var(--shadow-lift)] sm:p-8">
@@ -236,7 +236,7 @@ export function DashboardSection() {
         <SectionHead
           kicker="One dashboard"
           title={<>Training, cardio, steps, sleep, and weight. Finally together.</>}
-          body="Food, training, steps, sleep, and weight all pull on each other. AI puts them in one calm view, so you can see what to adjust and what's already working."
+          body="Food, training, steps, sleep, and weight all pull on each other. They sit in one calm view, so you can see what to adjust and what's already working."
         />
         <Reveal delay={0.1} className="mt-12">
           <div className="overflow-hidden rounded-[28px] border border-line bg-surface">
@@ -276,7 +276,7 @@ export function ProgressSection() {
         <SectionHead
           kicker="Progress"
           title={<>Progress you can read in ten seconds.</>}
-          body="Daily weight bounces around. AI shows the rolling trend, the habits behind it, and a short weekly review in plain language. No wall of charts."
+          body="Daily weight bounces around. The app shows the rolling trend, the habits behind it, and a short weekly review in plain language. No wall of charts."
         />
         <Reveal delay={0.1}>
           <div className="rounded-[28px] border border-line bg-canvas p-6 sm:p-8">
@@ -313,7 +313,7 @@ export function HealthSection() {
         <SectionHead
           kicker="Activity, logged simply"
           title={<>Steps, sleep, and cardio, in the same place.</>}
-          body="Log them in a few taps. Steps, sleep, cardio, and weight sit next to the plan AI built for you. You type the numbers yourself."
+          body="Log them in a few taps. Steps, sleep, cardio, and weight sit next to the plan calculated for you. You type the numbers yourself."
         />
         <Reveal delay={0.1}>
           <div className="mx-auto w-full max-w-sm rounded-[36px] border border-line bg-surface p-3 shadow-[var(--shadow-lift)]">
@@ -418,7 +418,7 @@ export function FinalCta() {
           <p className="relative mx-auto mt-5 max-w-md text-[17px] text-chalk-dim">
             {signedIn
               ? "Your plan is already waiting. Open Today and let AI take the next step with you."
-              : "Create a free account, answer what's relevant, and AI hands you a clear plan for food, training, activity, and recovery in about three minutes."}
+              : "Create a free account, answer what's relevant, and get a calculated plan for food, training, activity, and recovery in about three minutes."}
           </p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-3">
             {signedIn ? (

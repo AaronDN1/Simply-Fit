@@ -11,7 +11,7 @@ import { Slider } from "@/components/ui/field";
 import { AnimatedNumber } from "@/components/ui/data";
 import { useStore } from "@/lib/store";
 import { useToast } from "@/components/ui/toast";
-import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, buildPlan, defaultLevers, exceedsRecommendedGain, exceedsRecommendedLoss, goalDirection, GOAL_LABEL, MAX_CALORIES, MIN_CALORIES, MacroTargets, rateBounds, rateForCalories } from "@/lib/plan";
+import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, buildPlan, defaultLevers, exceedsRecommendedGain, exceedsRecommendedLoss, goalDirection, GOAL_LABEL, MAX_CALORIES, minimumCalorieTarget, MacroTargets, rateBounds, rateForCalories } from "@/lib/plan";
 import { displayWeight, formatRate, lbToKg } from "@/lib/units";
 import { recommendedSplit } from "@/lib/workouts";
 import { MacroEditor } from "@/components/app/macro-editor";
@@ -56,14 +56,14 @@ function PlanView() {
   if (!intake || !plan) return null;
 
   const bounds = rateBounds(intake);
-  const calMin = MIN_CALORIES;
+  const calMin = minimumCalorieTarget(intake, preview.maintenanceCalories);
   const calMax = MAX_CALORIES;
   const paceMin = Math.round(displayWeight(bounds.maxLoss, units, 2) * 100);
   const paceMax = Math.round(displayWeight(bounds.maxGain, units, 2) * 100);
   const paceThumb = clamp(Math.round(displayWeight(preview.levers.weeklyRateKg, units, 2) * 100), paceMin, paceMax);
-  const fastLoss = exceedsRecommendedLoss(preview.levers.weeklyRateKg, units);
+  const fastLoss = exceedsRecommendedLoss(preview.levers.weeklyRateKg, units, intake.age);
   const fastGain = exceedsRecommendedGain(preview.levers.weeklyRateKg, intake, units);
-  const paceNote = fastLoss ? aggressiveLossMessage(units) : fastGain ? aggressiveGainMessage(intake, units) : null;
+  const paceNote = fastLoss ? aggressiveLossMessage(units, intake.age) : fastGain ? aggressiveGainMessage(intake, units) : null;
   const targetsDirty =
     preview.calorieTarget !== plan.calorieTarget ||
     preview.proteinG !== plan.proteinG ||
@@ -135,7 +135,7 @@ function PlanView() {
       <PageHeader
         eyebrow={`${GOAL_LABEL[intake.goal]}${intake.goal === "custom" && intake.customGoal ? ` · ${intake.customGoal}` : ""}`}
         title="My plan"
-        description="Your targets, why AI set them this way, and the levers you can still pull."
+        description="Your targets, why they were set this way, and the levers you can still pull."
         action={
           <Link href="/onboarding" className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium hover:border-line-strong">
             <PencilLine className="size-4" /> Update my answers
@@ -222,7 +222,7 @@ function PlanView() {
           <Card className="p-5 sm:p-6">
             <SectionTitle
               title="Adjust your plan"
-              description="Change what matters to you. AI will balance the rest."
+              description="Change what matters to you. The rest of the plan recalculates."
               action={
                 leversDirty ? (
                     <button onClick={() => { setMacroOverride(null); setDraft(plan.levers); }} className="flex items-center gap-1 text-[13px] text-muted hover:text-ink">

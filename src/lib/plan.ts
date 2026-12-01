@@ -1,4 +1,5 @@
 import type { EnergyBreakdown, Goal, Intake, Plan, PlanLevers, Settings } from "./types";
+import { MIN_AGE } from "./legal";
 import { clamp, round } from "./utils";
 import { displayWeight, formatRate, lbToKg } from "./units";
 
@@ -53,10 +54,13 @@ function liftingKcalPerSession(weightKg: number, minutes: number) {
 export function energyBreakdown(intake: Intake, levers: Pick<PlanLevers, "stepTarget" | "cardioMinutesPerWeek" | "liftingDays">): EnergyBreakdown {
   const b = bmr(intake);
   const baseline = b * 1.15; // BMR + thermic effect of food + minimal daily movement
-  const steps = (Math.max(0, levers.stepTarget - BASELINE_STEPS) / 1000) * kcalPerThousandSteps(intake.weightKg);
+  const stepKcal = (Math.max(0, levers.stepTarget - BASELINE_STEPS) / 1000) * kcalPerThousandSteps(intake.weightKg);
   const lifting = (levers.liftingDays * liftingKcalPerSession(intake.weightKg, intake.liftingSessionMinutes || 60)) / 7;
   const cardio = (levers.cardioMinutesPerWeek * kcalPerCardioMinute(intake.weightKg)) / 7;
-  const lifestyle = b * LIFESTYLE_FACTOR[intake.activityLevel];
+  const lifestyleKcal = b * LIFESTYLE_FACTOR[intake.activityLevel];
+  // Steps and the activity-level factor both estimate daily movement. Count the larger one.
+  const steps = stepKcal >= lifestyleKcal ? stepKcal : 0;
+  const lifestyle = lifestyleKcal > stepKcal ? lifestyleKcal : 0;
   return { bmr: b, baseline, steps, lifting, cardio, lifestyle };
 }
 
@@ -64,40 +68,80 @@ export function maintenanceFrom(b: EnergyBreakdown) {
   return b.baseline + b.steps + b.lifting + b.cardio + b.lifestyle;
 }
 
-/** Lowest calorie target a plan can use. Below this, the pace is recalculated to match. */
+/** Lowest calorie target a plan can use for adults. Below this, the pace is recalculated to match. */
 export const MIN_CALORIES = 1000;
 /** Highest calorie target a plan can use. Above this, the pace is recalculated to match. */
 export const MAX_CALORIES = 7000;
+/** Ages under this use the adolescent loss cap and calorie floor. 16 and 17 stay eligible. */
+export const ADULT_AGE = 18;
 
-/** Fastest loss the pace control will set. Calorie targets can imply a faster pace. */
+/**
+ * Sedentary estimated calorie needs for ages 16 and 17.
+ * Dietary Guidelines for Americans, 2020–2025, Table A2-2.
+ * Unspecified sex uses the male figure so an unknown sex does not get the lower floor.
+ * This is a safety floor, not a prescribed intake.
+ */
+const MINOR_GUIDELINE_FLOOR: Record<Intake["sex"], number> = {
+  female: 1800,
+  male: 2400,
+  unspecified: 2400,
+};
+
+/** Fastest loss the pace control will set for adults. Calorie targets can imply a faster pace. */
 export const MAX_RECOMMENDED_LOSS_LB = 2;
+/** Fastest loss for ages 16 and 17. The calorie control cannot go past this either. */
+export const MINOR_MAX_RECOMMENDED_LOSS_LB = 1;
 
-export function maxRecommendedLossKg() {
-  return -lbToKg(MAX_RECOMMENDED_LOSS_LB);
+export function usesMinorPlanLimits(age: number) {
+  return Number.isFinite(age) && age >= MIN_AGE && age < ADULT_AGE;
 }
 
-export function recommendedLossLabel(units: Settings["units"]) {
-  if (units.weight === "lb") return `${MAX_RECOMMENDED_LOSS_LB} lb`;
-  return `${displayWeight(lbToKg(MAX_RECOMMENDED_LOSS_LB), units, 2)} kg`;
+export function maxRecommendedLossLb(age: number) {
+  return usesMinorPlanLimits(age) ? MINOR_MAX_RECOMMENDED_LOSS_LB : MAX_RECOMMENDED_LOSS_LB;
 }
 
-/** True when the pace the UI would show is faster than the recommended loss. */
-export function exceedsRecommendedLoss(kgPerWeek: number, units: Settings["units"]) {
-  if (kgPerWeek >= 0) return false;
-  const shown = Math.abs(displayWeight(kgPerWeek, units, units.weight === "lb" ? 1 : 2));
-  const limit = units.weight === "lb" ? MAX_RECOMMENDED_LOSS_LB : displayWeight(lbToKg(MAX_RECOMMENDED_LOSS_LB), units, 2);
-  return shown > limit;
+export function maxRecommendedLossKg(age = ADULT_AGE) {
+  return -lbToKg(maxRecommendedLossLb(age));
 }
 
-export function aggressiveLossMessage(units: Settings["units"]) {
-  return `We don't recommend losing faster than ${recommendedLossLabel(units)} a week. Anything more can be harmful and raises the risk of muscle loss.`;
+/** Published sedentary floor for a 16- or 17-year-old, or the adult minimum. */
+export function guidelineCalorieFloor(age: number, sex: "female" | "male" | "unspecified") {
+  if (!usesMinorPlanLimits(age)) return MIN_CALORIES;
+  return MINOR_GUIDELINE_FLOOR[sex] ?? MINOR_GUIDELINE_FLOOR.unspecified;
 }
 
 /**
- * Fastest gain that still favors muscle. About 0.5% of body weight per week —
- * past that, a larger share of the weight gained is fat.
+ * Lowest calorie target for this person at this maintenance estimate.
+ * Adults can still choose a faster loss than the pace cap, down to 1,000, and the copy warns.
+ * Ages 16 and 17 cannot go below the guideline floor or a 1 lb/week deficit, whichever is higher.
  */
-export function recommendedGainKg(intake: Intake) {
+export function calorieFloor(intake: Pick<Intake, "age" | "sex">, maintenance: number) {
+  const guideline = guidelineCalorieFloor(intake.age, intake.sex);
+  if (!usesMinorPlanLimits(intake.age)) return guideline;
+  const paceFloor = maintenance - (Math.abs(maxRecommendedLossKg(intake.age)) * KCAL_PER_KG) / 7;
+  return Math.max(guideline, paceFloor);
+}
+
+export function recommendedLossLabel(units: Settings["units"], age = ADULT_AGE) {
+  const lb = maxRecommendedLossLb(age);
+  if (units.weight === "lb") return `${lb} lb`;
+  return `${displayWeight(lbToKg(lb), units, 2)} kg`;
+}
+
+/** True when the pace the UI would show is faster than the recommended loss. */
+export function exceedsRecommendedLoss(kgPerWeek: number, units: Settings["units"], age = ADULT_AGE) {
+  if (kgPerWeek >= 0) return false;
+  const shown = Math.abs(displayWeight(kgPerWeek, units, units.weight === "lb" ? 1 : 2));
+  const limit = units.weight === "lb" ? maxRecommendedLossLb(age) : displayWeight(lbToKg(maxRecommendedLossLb(age)), units, 2);
+  return shown > limit;
+}
+
+export function aggressiveLossMessage(units: Settings["units"], age = ADULT_AGE) {
+  return `We don't recommend losing faster than ${recommendedLossLabel(units, age)} a week. Anything more can be harmful and raises the risk of muscle loss.`;
+}
+
+/** About 0.5% of body weight per week. Past that, a larger share of the weight gained is fat. */
+export function recommendedGainKg(intake: Pick<Intake, "weightKg">) {
   return round(intake.weightKg * 0.005, 0.01);
 }
 
@@ -119,10 +163,10 @@ export function aggressiveGainMessage(intake: Intake, units: Settings["units"]) 
   return `We don't recommend gaining faster than ${recommendedGainLabel(intake, units)} a week. Past that it isn't optimal, and more of the weight you gain will be fat than muscle.`;
 }
 
-/** Bounds for the pace control, in kg (signed). Loss stops at 2 lb/week; gain at ~0.5% of body weight. */
-export function rateBounds(intake: Intake) {
+/** Bounds for the pace control, in kg (signed). Loss stops at 1 lb/week before 18, and 2 lb/week after. Gain stops near 0.5% of body weight. */
+export function rateBounds(intake: Pick<Intake, "age" | "weightKg">) {
   return {
-    maxLoss: maxRecommendedLossKg(),
+    maxLoss: maxRecommendedLossKg(intake.age),
     maxGain: recommendedGainKg(intake),
   };
 }
@@ -132,6 +176,75 @@ function referenceWeightKg(intake: Intake) {
   const bmi = intake.weightKg / (h * h);
   // For higher body-fat levels, base protein on a reference weight to avoid unrealistic targets.
   return bmi > 30 ? 27 * h * h : intake.weightKg;
+}
+
+const MIN_CARB_G = 50;
+const MIN_FAT_PER_KG = 0.5;
+const PREFERRED_FAT_PER_KG = 0.6;
+
+function desiredProteinG(intake: Intake) {
+  const refKg = referenceWeightKg(intake);
+  // 1 g/lb is about 2.2 g/kg. These sit a step under that: ~0.95, ~0.91, and ~0.82 g/lb.
+  const proteinPerKg = intake.goal === "fat_loss" || intake.goal === "recomp" ? 2.1 : intake.goal === "muscle_gain" ? 2.0 : 1.8;
+  return round(refKg * proteinPerKg, 1);
+}
+
+function macroCaloriesNeeded(intake: Intake) {
+  return desiredProteinG(intake) * 4 + round(intake.weightKg * MIN_FAT_PER_KG, 1) * 9 + MIN_CARB_G * 4;
+}
+
+/** Lowest target buildPlan will keep for this person. */
+export function minimumCalorieTarget(intake: Intake, maintenance: number) {
+  const raw = Math.max(calorieFloor(intake, maintenance), macroCaloriesNeeded(intake));
+  return clamp(Math.ceil(raw / 10) * 10, MIN_CALORIES, MAX_CALORIES);
+}
+
+type CalorieFloorReason = "adult" | "minor-guideline" | "minor-pace";
+
+function resolveCalorieTarget(intake: Intake, maintenance: number, weeklyRateKg: number) {
+  let target = maintenance + (weeklyRateKg * KCAL_PER_KG) / 7;
+  const guideline = guidelineCalorieFloor(intake.age, intake.sex);
+  const paceFloor = usesMinorPlanLimits(intake.age) ? maintenance - (Math.abs(maxRecommendedLossKg(intake.age)) * KCAL_PER_KG) / 7 : guideline;
+  const floor = Math.max(guideline, paceFloor);
+  let reason: CalorieFloorReason | null = null;
+  if (target > MAX_CALORIES) target = MAX_CALORIES;
+  else if (target < floor) {
+    target = floor;
+    reason = usesMinorPlanLimits(intake.age) ? (paceFloor > guideline ? "minor-pace" : "minor-guideline") : "adult";
+  }
+  target = clamp(round(target, 10), MIN_CALORIES, MAX_CALORIES);
+  if (target < floor) target = Math.min(MAX_CALORIES, Math.ceil(floor / 10) * 10);
+  return { target, weeklyRateKg: round(((target - maintenance) * 7) / KCAL_PER_KG, 0.01), reason };
+}
+
+function fitPlanMacros(intake: Intake, targetIn: number) {
+  let proteinG = desiredProteinG(intake);
+  const minFatG = round(intake.weightKg * MIN_FAT_PER_KG, 1);
+  const needed = proteinG * 4 + minFatG * 9 + MIN_CARB_G * 4;
+  let target = targetIn;
+  if (needed > target) target = Math.min(MAX_CALORIES, Math.ceil(needed / 10) * 10);
+  if (proteinG * 4 + minFatG * 9 + MIN_CARB_G * 4 > target) {
+    proteinG = round(Math.max(0, (target - minFatG * 9 - MIN_CARB_G * 4) / 4), 1);
+  }
+  const fatShare = intake.goal === "endurance" ? 0.25 : 0.27;
+  const preferredFatG = round(Math.max((target * fatShare) / 9, intake.weightKg * PREFERRED_FAT_PER_KG), 1);
+  const spare = Math.max(0, target - proteinG * 4 - minFatG * 9 - MIN_CARB_G * 4);
+  const extraFat = Math.min(Math.max(0, preferredFatG - minFatG), spare / 9);
+  let fatG = round(minFatG + extraFat, 1);
+  let carbsG = round((target - proteinG * 4 - fatG * 9) / 4, 1);
+  if (carbsG < 0) {
+    fatG = round(Math.max(0, (target - proteinG * 4 - MIN_CARB_G * 4) / 9), 1);
+    carbsG = round(Math.max(0, (target - proteinG * 4 - fatG * 9) / 4), 1);
+  }
+  return { proteinG: Math.max(0, proteinG), fatG: Math.max(0, fatG), carbsG: Math.max(0, carbsG), target };
+}
+
+function calorieFloorWarning(reason: CalorieFloorReason, target: number, intake: Intake, units: Settings["units"]) {
+  if (reason === "minor-pace") return `Calories stay at ${target.toLocaleString()} so the loss stays within ${recommendedLossLabel(units, intake.age)} a week.`;
+  if (reason === "minor-guideline") {
+    return `Calories stay at ${target.toLocaleString()}, the lowest this plan will set at age ${intake.age}. That is the sedentary estimate for this age and sex in the Dietary Guidelines for Americans, and the pace matches that intake.`;
+  }
+  return `Calories stay at ${target.toLocaleString()}, the lowest this plan will set, so the pace matches that intake.`;
 }
 
 export function defaultLevers(intake: Intake): PlanLevers {
@@ -179,8 +292,8 @@ interface BuildOptions {
 export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptions = {}): Plan {
   const units = opts.units ?? { weight: "lb", height: "imperial" };
   const warnings: string[] = [];
-  // The pace control has its own limits. A calorie target between 1,000 and 7,000
-  // is kept as-is, and the pace shown is the one that target actually implies.
+  // The pace control has its own limits. A calorie target inside the floor and the
+  // ceiling is kept, and the pace shown is the one that target actually implies.
   let weeklyRateKg = leversIn.weeklyRateKg;
   const activity = {
     stepTarget: clamp(round(leversIn.stepTarget, 500), 3000, 25000),
@@ -190,31 +303,19 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
 
   const breakdown = energyBreakdown(intake, activity);
   const maintenance = maintenanceFrom(breakdown);
-  let target = maintenance + (weeklyRateKg * KCAL_PER_KG) / 7;
-  if (target < MIN_CALORIES) {
-    target = MIN_CALORIES;
-    weeklyRateKg = ((target - maintenance) * 7) / KCAL_PER_KG;
-    warnings.push(`Calories stay at ${MIN_CALORIES.toLocaleString()}, the lowest available, so the pace matches that intake.`);
-  } else if (target > MAX_CALORIES) {
-    target = MAX_CALORIES;
-    weeklyRateKg = ((target - maintenance) * 7) / KCAL_PER_KG;
-  }
-  weeklyRateKg = round(weeklyRateKg, 0.01);
-  target = clamp(round(target, 10), MIN_CALORIES, MAX_CALORIES);
+  const resolved = resolveCalorieTarget(intake, maintenance, weeklyRateKg);
+  let target = resolved.target;
+  weeklyRateKg = resolved.weeklyRateKg;
+  const fitted = fitPlanMacros(intake, target);
+  if (fitted.target > target) {
+    target = fitted.target;
+    weeklyRateKg = round(((target - maintenance) * 7) / KCAL_PER_KG, 0.01);
+    warnings.push(`Calories stay at ${target.toLocaleString()} so protein, fat, and carbs can all stay above the minimums this plan uses.`);
+  } else if (resolved.reason) warnings.push(calorieFloorWarning(resolved.reason, target, intake, units));
   const levers: PlanLevers = { weeklyRateKg, ...activity };
-
-  const refKg = referenceWeightKg(intake);
-  // 1 g/lb is about 2.2 g/kg. These sit a step under that: ~0.95, ~0.91, and ~0.82 g/lb.
-  const proteinPerKg = intake.goal === "fat_loss" || intake.goal === "recomp" ? 2.1 : intake.goal === "muscle_gain" ? 2.0 : 1.8;
-  let proteinG = round(refKg * proteinPerKg, 5);
-  const fatShare = intake.goal === "endurance" ? 0.25 : 0.27;
-  let fatG = round(Math.max((target * fatShare) / 9, intake.weightKg * 0.6), 1);
-  let carbsG = round((target - proteinG * 4 - fatG * 9) / 4, 5);
-  if (carbsG < 50) {
-    carbsG = 50;
-    fatG = round(Math.max((target - proteinG * 4 - carbsG * 4) / 9, intake.weightKg * 0.5), 1);
-    proteinG = round((target - fatG * 9 - carbsG * 4) / 4, 5);
-  }
+  const proteinG = fitted.proteinG;
+  const fatG = fitted.fatG;
+  const carbsG = fitted.carbsG;
 
   const sleepTargetHours = intake.sleepHours >= 7 ? clamp(round(intake.sleepHours, 0.5), 7, 9) : 7.5;
 
@@ -231,24 +332,27 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
   const fmtW = (kg: number) => `${Math.abs(displayWeight(kg, units, 2))} ${units.weight}`;
   const explanation: string[] = [];
   explanation.push(
-    `Your body uses roughly ${round(maintenance, 10).toLocaleString()} calories a day at this activity level. About ${round(breakdown.baseline, 10).toLocaleString()} of that just keeps you running, plus ${round(breakdown.steps + breakdown.lifting + breakdown.cardio + breakdown.lifestyle, 10).toLocaleString()} from steps, training, and daily life.`
+    `Maintenance is a starting estimate of about ${round(maintenance, 10).toLocaleString()} calories a day at this activity. About ${round(breakdown.baseline, 10).toLocaleString()} of that is the cost of being alive and digesting food, plus ${round(breakdown.steps + breakdown.lifting + breakdown.cardio + breakdown.lifestyle, 10).toLocaleString()} from steps, training, and the activity level you reported. A walk or run can sit in both steps and cardio, so this estimate can run high. Check it against your weight over a few weeks.`
   );
   if (levers.weeklyRateKg < -0.01)
     explanation.push(
-      exceedsRecommendedLoss(levers.weeklyRateKg, units)
-        ? `Eating ${target.toLocaleString()} creates about a ${round(maintenance - target, 10)} calorie daily gap, roughly ${fmtW(levers.weeklyRateKg)} per week. That's faster than the ${recommendedLossLabel(units)} a week we recommend.`
-        : `Eating ${target.toLocaleString()} creates a ~${round(maintenance - target, 10)} calorie daily gap, which works out to about ${fmtW(levers.weeklyRateKg)} per week. That pace is sustainable and protects muscle.`
+      exceedsRecommendedLoss(levers.weeklyRateKg, units, intake.age)
+        ? `Eating ${target.toLocaleString()} creates about a ${round(maintenance - target, 10)} calorie daily gap, roughly ${fmtW(levers.weeklyRateKg)} per week. That's faster than the ${recommendedLossLabel(units, intake.age)} a week we recommend.`
+        : `Eating ${target.toLocaleString()} creates about a ${round(maintenance - target, 10)} calorie daily gap, roughly ${fmtW(levers.weeklyRateKg)} per week. That pace is an estimate. Check it against your weight over a few weeks.`
     );
   else if (levers.weeklyRateKg > 0.01)
     explanation.push(
       exceedsRecommendedGain(levers.weeklyRateKg, intake, units)
         ? `Eating ${target.toLocaleString()} gives about a ${round(target - maintenance, 10)} calorie surplus, roughly ${fmtW(levers.weeklyRateKg)} per week. That's faster than the ${recommendedGainLabel(intake, units)} a week we recommend.`
-        : `Eating ${target.toLocaleString()} gives about a ${round(target - maintenance, 10)} calorie surplus, roughly ${fmtW(levers.weeklyRateKg)} per week. That pace favors muscle over fat gain.`
+        : `Eating ${target.toLocaleString()} gives about a ${round(target - maintenance, 10)} calorie surplus, roughly ${fmtW(levers.weeklyRateKg)} per week. That pace is an estimate. Check it against your weight over a few weeks.`
     );
-  else explanation.push(`Eating close to maintenance keeps your weight stable while training drives the changes.`);
-  explanation.push(
-    `Protein is set at ${proteinG} g to support ${intake.goal === "fat_loss" ? "muscle retention while losing fat" : "recovery and muscle growth"}. Fat stays around ${fatG} g for hormones and satiety, and carbs (${carbsG} g) fuel your training.`
-  );
+  else explanation.push(`Eating close to this estimate keeps your weight fairly stable while training drives the changes. Check it against your weight over a few weeks.`);
+  if (usesMinorPlanLimits(intake.age)) {
+    explanation.push(
+      `Before 18, calories stay at or above ${guidelineCalorieFloor(intake.age, intake.sex).toLocaleString()} and loss stays within ${recommendedLossLabel(units, intake.age)} a week. Those are safety limits, not a medical prescription.`
+    );
+  }
+  explanation.push(`Protein is set at ${proteinG} g, fat at ${fatG} g, and carbs at ${carbsG} g. Those grams are targets to aim for, not a measure of what your body will do.`);
   explanation.push(
     `${levers.liftingDays} lifting days, ${levers.cardioMinutesPerWeek} minutes of cardio, and ${levers.stepTarget.toLocaleString()} daily steps match what you already do${intake.experience === "new" ? " while giving you room to build the habit" : ""}.`
   );
@@ -299,16 +403,21 @@ export function caloriesForMacros(macros: MacroTargets) {
 
 /** Applies user-selected macros and recalculates the implied calorie target and pace. */
 export function applyMacroTargets(intake: Intake, plan: Plan, macros: MacroTargets, units?: Settings["units"]): Plan {
-  const calorieTarget = round(caloriesForMacros(macros), 10);
-  // Keep the pace honest, including when the total implies a loss faster than 2 lb/week.
+  const safe = {
+    proteinG: Math.max(0, macros.proteinG),
+    carbsG: Math.max(0, macros.carbsG),
+    fatG: Math.max(0, macros.fatG),
+  };
+  const calorieTarget = round(caloriesForMacros(safe), 10);
+  // Keep the pace honest, including when the total implies a loss faster than the pace cap.
   const weeklyRateKg = round(rateForCalories(intake, plan.levers, calorieTarget), 0.01);
   const next: Plan = {
     ...plan,
     levers: { ...plan.levers, weeklyRateKg: round(weeklyRateKg, 0.01) },
     calorieTarget,
-    proteinG: round(macros.proteinG, 1),
-    carbsG: round(macros.carbsG, 1),
-    fatG: round(macros.fatG, 1),
+    proteinG: round(safe.proteinG, 1),
+    carbsG: round(safe.carbsG, 1),
+    fatG: round(safe.fatG, 1),
     macrosCustomized: true,
     generatedAt: new Date().toISOString(),
   };

@@ -14,7 +14,7 @@ import { isAdminEmail } from "@/lib/admin";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
 import { kgToLb, lbToKg } from "@/lib/units";
 import { ageBlockMessage, isEligibleAge } from "@/lib/legal";
-import { GOAL_LABEL, generatePlan, rateBounds } from "@/lib/plan";
+import { GOAL_LABEL, generatePlan, rateBounds, usesMinorPlanLimits } from "@/lib/plan";
 import { recommendedSplit, EQUIPMENT_LABEL } from "@/lib/workouts";
 import { useToast } from "@/components/ui/toast";
 import { PlanCards, startPaidCheckout } from "@/components/billing/plan-cards";
@@ -578,7 +578,7 @@ function PaceStep({
       ? [
           { value: w * 0.0035, label: "Gentle", description: "Easiest to sustain, most food" },
           { value: w * 0.006, label: "Steady", description: "Recommended for most people" },
-          { value: Math.abs(maxLoss), label: "Faster", description: "Harder; best for shorter phases" },
+          { value: Math.abs(maxLoss), label: "Faster", description: usesMinorPlanLimits(Number(d.age)) ? "Fastest loss available before 18" : "Harder; best for shorter phases" },
         ]
       : [
           { value: w * 0.0015, label: "Lean", description: "Minimal fat gain, slower" },
@@ -614,6 +614,7 @@ function PaceStep({
       <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
         Simply Fit gives general fitness and nutrition guidance, not medical advice. If you're pregnant, managing a medical condition, or have a history of disordered
         eating, please check with a qualified professional before changing how you eat.
+        {usesMinorPlanLimits(Number(d.age)) ? " Before 18, the plan will not set a loss faster than 1 lb a week, and calories stay at or above the sedentary estimate for your age and sex." : ""}
       </p>
     </>
   );

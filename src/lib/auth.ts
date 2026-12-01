@@ -6,6 +6,7 @@ import { uid } from "./utils";
 import { removeLocalSnapshot } from "./data/local";
 import { isAdminEmail } from "./admin";
 import { preferredOrigin } from "./site-url";
+import { safeInternalPath } from "./redirect";
 import { readImpersonation, writeImpersonation } from "./impersonation";
 
 export interface AuthUser {
@@ -127,7 +128,7 @@ function assertNotImpersonating() {
 
 export async function signUpWithEmail(email: string, password: string, name: string, next = "/onboarding") {
   const sb = getSupabaseBrowser();
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/onboarding";
+  const safeNext = safeInternalPath(next, "/onboarding");
   if (sb) {
     const { data, error } = await sb.auth.signUp({
       email,
@@ -166,9 +167,10 @@ export async function signInWithGoogle(next = "/today", remember = true) {
   const sb = getSupabaseBrowser();
   if (!sb) throw new Error("Google sign-in needs Supabase to be configured. Use email to try the local demo.");
   sessionStorage.setItem(SUPABASE_REMEMBER_KEY, remember ? "1" : "0");
+  const safeNext = safeInternalPath(next, "/today");
   const { error } = await sb.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` },
+    options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(safeNext)}` },
   });
   if (error) throw new Error(error.message);
 }

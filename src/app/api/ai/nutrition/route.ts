@@ -33,8 +33,9 @@ Rules:
 - A familiar food with a count or a common serving is enough. Eggs, toast, fruit, yogurt, a scoop of protein, a slice of pizza, and similar meals must come back as status "ready" on the first reply. Say the assumption in one short sentence. Do not ask about oil, butter, or cooked weight for those.
 - Ask one follow-up only when you cannot estimate at all: no amount of any kind, or a weighed grain or meat with no cooked-or-raw state. One short question, then stop.
 - If the user has already answered once, return status "ready". Use a typical portion for anything still vague and name that assumption. Never ask a second question.
-- For restaurant or packaged items, use typical published values and say so in the reply.
-- Use standard USDA-style values. Round calories to whole numbers and macros to 1 decimal.
+- These numbers are estimates, not a verified label, menu, or database lookup. Say that they are estimates.
+- For restaurant or packaged items, use a typical estimate and say it is not that product's verified label.
+- Round calories to whole numbers and macros to 1 decimal.
 - When status is "ready", give the meal a simple, recognizable 2–5 word name based on its main ingredients, such as "Chicken Rice Bowl", "Berry Protein Oats", or "Eggs and Toast". Avoid generic names like "Meal" or "Lunch". Use an empty string when a useful name is not possible.
 - Split the meal into separate items (e.g. rice, chicken, olive oil). Put the amount and cooked/raw state in "quantity", e.g. "150 g cooked".
 - "meal" is breakfast, lunch, dinner, or snack if the user said so; otherwise null.

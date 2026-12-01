@@ -5,6 +5,7 @@ import { assertOwnedCustomer, billingFailure, createCheckout, createPlanPortal, 
 import { readBillingAccount, saveBillingAccount } from "@/lib/billing-store";
 import { accountTier } from "@/lib/billing";
 import type { BillingAccountRecord } from "@/lib/authority";
+import { safeInternalPath } from "@/lib/redirect";
 
 export const runtime = "nodejs";
 
@@ -12,11 +13,6 @@ const Body = z.object({
   plan: z.enum(["free", "paid", "unlimited"]),
   next: z.string().max(200).optional(),
 });
-
-function safePath(value: string | undefined, fallback: string) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
-  return value;
-}
 
 function withFlag(path: string, flag: string) {
   const join = path.includes("?") ? "&" : "?";
@@ -33,7 +29,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Choose a plan." }, { status: 400 });
 
   const origin = publicOrigin(req.url);
-  const next = safePath(parsed.data.next, "/settings");
+  const next = safeInternalPath(parsed.data.next, "/settings");
 
   if (!auth.user) return NextResponse.json({ error: "Create an account before choosing a paid plan." }, { status: 401 });
 

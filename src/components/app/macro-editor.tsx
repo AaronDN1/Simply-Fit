@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
-import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, caloriesForMacros, exceedsRecommendedGain, exceedsRecommendedLoss, MAX_CALORIES, MIN_CALORIES } from "@/lib/plan";
+import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, caloriesForMacros, exceedsRecommendedGain, exceedsRecommendedLoss, MAX_CALORIES, minimumCalorieTarget } from "@/lib/plan";
 import { formatRate } from "@/lib/units";
 import type { Intake, Plan, Settings } from "@/lib/types";
 
@@ -29,12 +29,13 @@ export function MacroEditor({
 
   const calories = useMemo(() => caloriesForMacros(values), [values]);
   const preview = useMemo(() => applyMacroTargets(intake, plan, values, units), [intake, plan, units, values]);
-  const fastLoss = exceedsRecommendedLoss(preview.levers.weeklyRateKg, units);
+  const minCalories = minimumCalorieTarget(intake, plan.maintenanceCalories);
+  const fastLoss = exceedsRecommendedLoss(preview.levers.weeklyRateKg, units, intake.age);
   const fastGain = exceedsRecommendedGain(preview.levers.weeklyRateKg, intake, units);
-  const paceNote = fastLoss ? aggressiveLossMessage(units) : fastGain ? aggressiveGainMessage(intake, units) : null;
+  const paceNote = fastLoss ? aggressiveLossMessage(units, intake.age) : fastGain ? aggressiveGainMessage(intake, units) : null;
   const invalid =
     !Object.values(values).every((value) => Number.isFinite(value) && value >= 0) ||
-    calories < MIN_CALORIES ||
+    calories < minCalories ||
     calories > MAX_CALORIES;
 
   async function apply() {
@@ -85,7 +86,7 @@ export function MacroEditor({
           )}
           {invalid && (
             <p className="rounded-xl bg-honey-soft px-3 py-2 text-[12px] text-honey">
-              Keep the macro total between {MIN_CALORIES.toLocaleString()} and {MAX_CALORIES.toLocaleString()} kcal.
+              Keep the macro total between {minCalories.toLocaleString()} and {MAX_CALORIES.toLocaleString()} kcal.
             </p>
           )}
           <Button className="w-full" size="lg" disabled={invalid} loading={saving} onClick={apply}>

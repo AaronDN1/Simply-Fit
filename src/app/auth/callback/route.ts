@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
+import { safeInternalPath } from "@/lib/redirect";
 import { getSupabaseServer } from "@/lib/supabase/server";
 
 /** Handles OAuth, email-confirmation, and password-recovery redirects from Supabase. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const rawNext = url.searchParams.get("next") ?? "/today";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/today";
+  const next = safeInternalPath(url.searchParams.get("next"), "/today");
 
   const supabase = await getSupabaseServer();
   if (!supabase || !code) return NextResponse.redirect(new URL("/login", url.origin));

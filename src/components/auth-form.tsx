@@ -11,6 +11,7 @@ import { authMode, signInWithEmail, signInWithGoogle, signUpWithEmail, startDemo
 import type { PaidPlan } from "@/lib/billing";
 import { LegalAcceptFields } from "@/components/legal/document";
 import { LEGAL_ACCEPT_KEY, LEGAL_VERSION } from "@/lib/legal";
+import { safeInternalPath } from "@/lib/redirect";
 import { buildDemoSnapshot } from "@/lib/data/seed";
 import { readLocalSnapshot, writeLocalSnapshot } from "@/lib/data/local";
 
@@ -28,8 +29,7 @@ function GoogleIcon() {
 export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
   const router = useRouter();
   const params = useSearchParams();
-  const rawNext = params.get("next") || "/today";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/today";
+  const next = safeInternalPath(params.get("next"), "/today");
   const requestedPlan = params.get("plan");
   const paidPlan: PaidPlan | null = requestedPlan === "paid" || requestedPlan === "unlimited" ? requestedPlan : null;
   const afterAccount = paidPlan ? `/billing/continue?plan=${paidPlan}` : mode === "signup" ? "/onboarding" : next;
@@ -109,7 +109,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
         {paidPlan
           ? `Create your account first. Checkout for ${paidPlan === "paid" ? "Paid" : "Unlimited"} opens after that.`
             : mode === "signup"
-              ? "About three minutes. AI builds the plan from your real life, so you don't have to."
+              ? "About three minutes. The plan is calculated from your real life, so you don't have to build it yourself."
               : "Sign in and pick up today's plan."}
       </p>
 

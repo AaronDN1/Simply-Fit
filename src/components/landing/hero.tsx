@@ -124,7 +124,7 @@ function TodayStage({ progress }: { progress: MotionValue<number> }) {
   );
 }
 
-const CAPTIONS = ["Food, training, steps, and sleep usually live in five different places.", "AI pulls them into one day.", "Then it tells you the one thing to do next."];
+const CAPTIONS = ["Food, training, steps, and sleep usually live in five different places.", "The app pulls them into one day.", "Then it tells you the one thing to do next."];
 
 function Caption({ progress, i }: { progress: MotionValue<number>; i: number }) {
   const ranges = [
@@ -173,7 +173,7 @@ export function Hero() {
               transition={{ duration: 0.7, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
               className="mx-auto mt-5 max-w-md text-[17px] leading-relaxed text-ink-soft sm:text-lg lg:mx-0"
             >
-              Tell us how you actually live. AI builds the plan, estimates the meals, and points you at the next step. You just show up and do it.
+              Tell us how you actually live. The plan is calculated from your answers, AI estimates the meals, and the app points you at the next step. You just show up and do it.
             </motion.p>
             <motion.div
               initial={{ opacity: 0, y: 12 }}
