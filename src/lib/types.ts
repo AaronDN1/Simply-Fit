@@ -8,6 +8,7 @@ export type Goal =
   | "general_health"
   | "custom";
 export type Experience = "new" | "intermediate" | "advanced";
+export type CardioKind = "steps" | "other" | "mixed";
 export type ActivityLevel = "sedentary" | "light" | "moderate" | "active" | "very_active";
 export type EquipmentAccess = "full_gym" | "home_gym" | "home_dumbbells" | "bodyweight";
 export type MealStructure = "three_meals" | "three_plus_snacks" | "two_meals" | "flexible";
@@ -28,6 +29,11 @@ export interface Intake {
   liftingDaysPerWeek: number;
   liftingSessionMinutes: number;
   cardioMinutesPerWeek: number;
+  /**
+   * What the cardio mostly is. Walking, running, and hiking are already inside the step count, so they
+   * add nothing on top. Missing (older accounts) counts half.
+   */
+  cardioKind?: CardioKind;
   averageSteps: number;
   sleepHours: number;
   activityLevel: ActivityLevel;
@@ -61,8 +67,18 @@ export interface EnergyBreakdown {
   lifestyle: number;
 }
 
+/** What the requested pace works out to, kept beside the plan so a limit is never silent. */
+export interface PlanCalculation {
+  /** Calories the requested pace gives before any limit is applied. */
+  requestedCalories: number;
+  requestedWeeklyRateKg: number;
+  /** Why the plan differs from the request. Null when it doesn't. */
+  limit: null | "minor-guideline" | "minor-pace" | "supervision" | "warning-line" | "macros" | "ceiling";
+}
+
 export interface Plan {
   levers: PlanLevers;
+  calculation?: PlanCalculation;
   maintenanceCalories: number;
   calorieTarget: number;
   proteinG: number;
@@ -208,9 +224,12 @@ export interface Settings {
     workoutReminders: boolean;
     weeklyReview: boolean;
   };
-  privacy: { aiUsesHistory: boolean; productAnalytics: boolean };
-  /** Filled from account_consents on load. The profile row cannot store this. */
-  legal: { acceptedAt: string | null; version: string | null };
+  privacy: { productAnalytics: boolean };
+  /**
+   * Filled from consent_history (and account_consents) on load. The profile row cannot store this.
+   * `documents` is the latest accepted version of each document.
+   */
+  legal: { acceptedAt: string | null; version: string | null; documents?: Partial<Record<"terms" | "privacy" | "ai_health_data", string>> };
   health: { appleHealth: HealthStatus; healthConnect: HealthStatus; lastSyncAt: string | null };
   savedMeals: SavedMeal[];
   /** Filled from billing_accounts on load. Writes to the profile row drop these keys. */
@@ -243,8 +262,8 @@ export interface Snapshot {
 export const defaultSettings: Settings = {
   units: { weight: "lb", height: "imperial" },
   notifications: { dailyPlan: true, mealReminders: false, workoutReminders: true, weeklyReview: true },
-  privacy: { aiUsesHistory: true, productAnalytics: false },
-  legal: { acceptedAt: null, version: null },
+  privacy: { productAnalytics: false },
+  legal: { acceptedAt: null, version: null, documents: {} },
   health: { appleHealth: "not_connected", healthConnect: "not_connected", lastSyncAt: null },
   savedMeals: [],
   access: { disabledAt: null, plan: "none" },

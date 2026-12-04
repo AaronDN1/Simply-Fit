@@ -297,12 +297,14 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
       year("workout_logs", "date"),
     ]);
     [p, d].forEach(check);
-    const [billing, consent] = await Promise.all([
+    const [billing, consent, history] = await Promise.all([
       admin.from("billing_accounts").select("*").eq("user_id", userId).maybeSingle(),
       admin.from("account_consents").select("accepted_at, version").eq("user_id", userId).maybeSingle(),
+      admin.from("consent_history").select("document, version, accepted_at, source").eq("user_id", userId).order("accepted_at", { ascending: false }).limit(200),
     ]);
     if (billing.error) throw new Error(billing.error.message);
     if (consent.error) throw new Error(consent.error.message);
+    if (history.error) throw new Error(history.error.message);
     const row = p.data as Row;
     const profile: Profile = {
       id: userId,
@@ -314,7 +316,7 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
       settings: overlayAuthority(
         { ...defaultSettings, ...(asRecord(row.settings) as Partial<Settings>) },
         mapBillingAccount((billing.data ?? null) as Record<string, unknown> | null),
-        mapConsent(consent.data as { accepted_at?: unknown; version?: unknown } | null)
+        mapConsent(consent.data as { accepted_at?: unknown; version?: unknown } | null, (history.data ?? []) as Record<string, unknown>[])
       ),
       onboardedAt: text(row.onboarded_at),
       createdAt: text(row.created_at) ?? "",

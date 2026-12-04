@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { LEGAL_VERSION } from "./legal";
+import { LEGAL_DOCS, legalStatus, REQUIRED_LEGAL, type AcceptedLegal, type LegalDoc } from "./legal";
 import { mapBillingAccount, type BillingAccountRecord } from "./authority";
 import type { AccountAccess, BillingState } from "./types";
 import { getSupabaseAdmin } from "./supabase/server";
@@ -96,13 +96,59 @@ export async function releaseCheckout(admin: Admin, userId: string, token: strin
   if (error) throw new Error(error.message);
 }
 
-export async function recordConsent(admin: Admin, userId: string) {
-  const now = new Date().toISOString();
-  const { error } = await admin.from("account_consents").upsert(
-    { user_id: userId, accepted_at: now, version: LEGAL_VERSION, updated_at: now },
-    { onConflict: "user_id" }
-  );
+/**
+ * Records acceptance of specific documents at specific versions. History is append-only; the one-row
+ * account_consents table is kept in step for the admin view and the data export.
+ */
+export async function recordConsent(
+  admin: Admin,
+  userId: string,
+  docs: Partial<Record<LegalDoc, string>> = currentRequiredDocs(),
+  source: "gate" | "signup" | "oauth" = "gate",
+  at?: string
+) {
+  const now = at ?? new Date().toISOString();
+  const rows = LEGAL_DOCS.flatMap((document) => {
+    const version = docs[document];
+    return version ? [{ user_id: userId, document, version, accepted_at: now, source }] : [];
+  });
+  if (!rows.length) return;
+  const history = await admin.from("consent_history").insert(rows);
+  if (history.error) throw new Error(history.error.message);
+  if (docs.terms) {
+    const { error } = await admin.from("account_consents").upsert(
+      { user_id: userId, accepted_at: now, version: docs.terms, updated_at: now },
+      { onConflict: "user_id" }
+    );
+    if (error) throw new Error(error.message);
+  }
+}
+
+/** Every document the server currently requires, at its required version. */
+export function currentRequiredDocs(): Partial<Record<LegalDoc, string>> {
+  const docs: Partial<Record<LegalDoc, string>> = {};
+  for (const doc of LEGAL_DOCS) {
+    const version = REQUIRED_LEGAL[doc];
+    if (version) docs[doc] = version;
+  }
+  return docs;
+}
+
+/** Latest accepted version of each document. */
+export async function readAcceptedLegal(admin: Admin, userId: string): Promise<AcceptedLegal> {
+  const { data, error } = await admin
+    .from("consent_history")
+    .select("document, version, accepted_at")
+    .eq("user_id", userId)
+    .order("accepted_at", { ascending: false })
+    .limit(200);
   if (error) throw new Error(error.message);
+  const accepted: AcceptedLegal = {};
+  for (const row of (data ?? []) as { document: string; version: string }[]) {
+    const doc = row.document as LegalDoc;
+    if (LEGAL_DOCS.includes(doc) && !accepted[doc]) accepted[doc] = row.version;
+  }
+  return accepted;
 }
 
 export type UsageItem = { bucket: string; period: string; amount: number; limit: number };
@@ -118,16 +164,14 @@ export async function consumePlanUsage(admin: Admin, userId: string, items: Usag
 }
 
 export async function serverEntitlements(admin: Admin, userId: string) {
-  const [billing, consent] = await Promise.all([
+  const [billing, accepted] = await Promise.all([
     admin.from("billing_accounts").select("disabled_at").eq("user_id", userId).maybeSingle(),
-    admin.from("account_consents").select("version").eq("user_id", userId).maybeSingle(),
+    readAcceptedLegal(admin, userId),
   ]);
   if (billing.error) throw new Error(billing.error.message);
-  if (consent.error) throw new Error(consent.error.message);
   const billingRow = billing.data as { disabled_at?: string | null } | null;
-  const consentRow = consent.data as { version?: string | null } | null;
   return {
     disabled: Boolean(billingRow?.disabled_at),
-    legalVersion: typeof consentRow?.version === "string" ? consentRow.version : null,
+    legal: legalStatus(REQUIRED_LEGAL, accepted),
   };
 }

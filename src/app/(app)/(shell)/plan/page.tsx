@@ -11,10 +11,12 @@ import { Slider } from "@/components/ui/field";
 import { AnimatedNumber } from "@/components/ui/data";
 import { useStore } from "@/lib/store";
 import { useToast } from "@/components/ui/toast";
-import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, buildPlan, defaultLevers, exceedsRecommendedGain, exceedsRecommendedLoss, goalDirection, GOAL_LABEL, MAX_CALORIES, minimumCalorieTarget, MacroTargets, rateBounds, rateForCalories } from "@/lib/plan";
+import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, buildPlan, defaultLevers, exceedsRecommendedGain, exceedsRecommendedLoss, goalDirection, GOAL_LABEL, MAX_CALORIES, minimumCalorieTarget, MacroTargets, rateBounds, rateForCalories, rebuildPlan } from "@/lib/plan";
 import { displayWeight, formatRate, lbToKg } from "@/lib/units";
 import { recommendedSplit } from "@/lib/workouts";
 import { MacroEditor } from "@/components/app/macro-editor";
+import { NutritionNotices } from "@/components/app/nutrition-notices";
+import { projectGoal } from "@/lib/stats";
 import type { Plan, PlanLevers, Settings } from "@/lib/types";
 import { clamp, cn, round } from "@/lib/utils";
 
@@ -46,7 +48,11 @@ function PlanView() {
     }
   }, [welcome]);
 
-  const basePreview = useMemo(() => buildPlan(intake!, draft, { units }), [intake, draft, units]);
+  // Untouched levers re-read the saved plan from its saved calories, so this screen matches what was saved.
+  const basePreview = useMemo(
+    () => (JSON.stringify(draft) === JSON.stringify(plan!.levers) ? rebuildPlan(intake!, plan!, units) : buildPlan(intake!, draft, { units, chosen: true })),
+    [intake, plan, draft, units]
+  );
   const preview = useMemo(
     () => (macroOverride ? applyMacroTargets(intake!, basePreview, macroOverride, units) : basePreview),
     [intake, basePreview, macroOverride, units]
@@ -57,7 +63,9 @@ function PlanView() {
 
   const bounds = rateBounds(intake);
   const calMin = minimumCalorieTarget(intake, preview.maintenanceCalories);
-  const calMax = MAX_CALORIES;
+  // A 16- or 17-year-old's floor can sit above the sanity bound, so the slider never inverts.
+  const calMax = Math.max(MAX_CALORIES, calMin);
+  const timeline = projectGoal({ ...data.profile, plan: preview }, data.daily);
   const paceMin = Math.round(displayWeight(bounds.maxLoss, units, 2) * 100);
   const paceMax = Math.round(displayWeight(bounds.maxGain, units, 2) * 100);
   const paceThumb = clamp(Math.round(displayWeight(preview.levers.weeklyRateKg, units, 2) * 100), paceMin, paceMax);
@@ -164,6 +172,14 @@ function PlanView() {
               </div>
             </div>
             <PaceNote message={paceNote} />
+            <NutritionNotices intake={intake} plan={preview} units={units} className="mt-4" />
+            {timeline && !timeline.reached && (
+              <p className="mt-3 text-[13px] leading-relaxed text-muted">
+                {timeline.weeks
+                  ? `At ${timeline.basis === "trend" ? "your logged weight trend" : "this pace"}, you'd reach your goal weight in about ${timeline.weeks} week${timeline.weeks === 1 ? "" : "s"}.`
+                  : "At this pace your weight isn't moving toward your goal weight."}
+              </p>
+            )}
             <div className="mt-6 grid grid-cols-3 gap-3">
               {[
                 { label: "Protein", g: shown.proteinG, color: "bg-accent" },

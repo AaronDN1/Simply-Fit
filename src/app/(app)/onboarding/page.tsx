@@ -14,7 +14,8 @@ import { isAdminEmail } from "@/lib/admin";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
 import { kgToLb, lbToKg } from "@/lib/units";
 import { ageBlockMessage, isEligibleAge } from "@/lib/legal";
-import { GOAL_LABEL, generatePlan, rateBounds, usesMinorPlanLimits } from "@/lib/plan";
+import { GOAL_LABEL, generatePlan, paceOptions, usesMinorPlanLimits } from "@/lib/plan";
+import { NutritionNotices } from "@/components/app/nutrition-notices";
 import { recommendedSplit, EQUIPMENT_LABEL } from "@/lib/workouts";
 import { useToast } from "@/components/ui/toast";
 import { PlanCards, startPaidCheckout } from "@/components/billing/plan-cards";
@@ -33,6 +34,7 @@ const DEFAULT: Draft = {
   liftingDaysPerWeek: 3,
   liftingSessionMinutes: 60,
   cardioMinutesPerWeek: 60,
+  cardioKind: "steps",
   averageSteps: 7000,
   sleepHours: 7.5,
   activityLevel: "light",
@@ -231,7 +233,11 @@ export default function OnboardingPage() {
       </div>
     );
   }
-  if (readyPlan) return <PlanReveal plan={readyPlan} lines={assumptionLines(skipped, d)} goal={GOAL_LABEL[d.goal]} onContinue={continueToPlan} />;
+  if (readyPlan) {
+    const committed = commitBody(d);
+    const revealIntake: Intake = { ...committed, age: Number(committed.age), heightCm: Number(committed.heightCm), weightKg: Number(committed.weightKg) };
+    return <PlanReveal plan={readyPlan} intake={revealIntake} units={units} lines={assumptionLines(skipped, d)} goal={GOAL_LABEL[d.goal]} onContinue={continueToPlan} />;
+  }
 
   return (
     <MotionConfig reducedMotion="never">
@@ -482,6 +488,21 @@ export default function OnboardingPage() {
                       />
                     </InstrumentRow>
                   </Instrument>
+                  {d.cardioMinutesPerWeek > 0 && (
+                    <Field label="What kind of cardio is it?" hint="So walking or running isn't counted twice, once in your steps and again as cardio.">
+                      <Choices
+                        stagger
+                        size="sm"
+                        value={d.cardioKind ?? "steps"}
+                        onChange={(v) => set("cardioKind", v)}
+                        options={[
+                          { value: "steps", label: "Walking or running", description: "Already in my step count" },
+                          { value: "other", label: "Bike, swim, classes", description: "Not in my step count" },
+                          { value: "mixed", label: "A bit of both", description: "Count half of it" },
+                        ]}
+                      />
+                    </Field>
+                  )}
                   <Field label="Outside of workouts, your day is mostly…">
                     <Choices
                       stagger
@@ -570,25 +591,35 @@ function PaceStep({
   toggle: <T extends string>(list: T[], v: T) => T[];
 }) {
   const directional = d.goal === "fat_loss" || d.goal === "muscle_gain";
-  const w = Number(d.weightKg) || 75;
-  const { maxLoss, maxGain } = rateBounds({ ...(d as unknown as Intake), weightKg: w });
+  const minor = usesMinorPlanLimits(Number(d.age));
+  // The same function the plan engine uses, so the pace shown here is the pace the plan sets.
+  const body = commitBody(d);
+  const paces = directional ? paceOptions({ ...body, age: Number(body.age), heightCm: Number(body.heightCm), weightKg: Number(body.weightKg) }) : [];
   const lb = units.weight === "lb";
-  const options =
-    d.goal === "fat_loss"
-      ? [
-          { value: w * 0.0035, label: "Gentle", description: "Easiest to sustain, most food" },
-          { value: w * 0.006, label: "Steady", description: "Recommended for most people" },
-          { value: Math.abs(maxLoss), label: "Faster", description: usesMinorPlanLimits(Number(d.age)) ? "Fastest loss available before 18" : "Harder; best for shorter phases" },
-        ]
-      : [
-          { value: w * 0.0015, label: "Lean", description: "Minimal fat gain, slower" },
-          { value: w * 0.0025, label: "Steady", description: "Recommended for most people" },
-          { value: maxGain, label: "Faster", description: "More food, some extra fat gain" },
-        ];
+  const DESCRIPTION: Record<string, string> = {
+    Gentle: "Easiest to sustain, most food",
+    Lean: "Minimal fat gain, slower",
+    Steady: "Recommended for most people",
+  };
+  const options = paces.map((o) => ({
+    value: o.kgPerWeek,
+    label: o.label,
+    description:
+      o.label !== "Faster"
+        ? DESCRIPTION[o.label]
+        : d.goal === "fat_loss"
+          ? o.capped
+            ? minor
+              ? "Fastest loss available before 18"
+              : "The fastest this plan will set"
+            : "Harder; best for shorter phases"
+          : "More food, some extra fat gain",
+  }));
   const fmt = (kg: number) => `${(lb ? kgToLb(kg) : kg).toFixed(lb ? 1 : 2)} ${units.weight}/week`;
-  const selected = d.weeklyRateKg
-    ? options.reduce((best, o) => (Math.abs(o.value - d.weeklyRateKg) < Math.abs(best.value - d.weeklyRateKg) ? o : best), options[1])
-    : options[1];
+  const fallback = options.find((o) => o.label === "Steady") ?? options[options.length - 1];
+  const selected = d.weeklyRateKg && options.length
+    ? options.reduce((best, o) => (Math.abs(o.value - d.weeklyRateKg) < Math.abs(best.value - d.weeklyRateKg) ? o : best), options[0])
+    : fallback;
 
   const PRIORITIES: { value: Priority; label: string; description: string; icon: React.ReactNode }[] = [
     { value: "more_food", label: "More food", description: "I'd rather walk more than eat less", icon: <Utensils className="size-4" /> },
@@ -599,7 +630,7 @@ function PaceStep({
 
   return (
     <>
-      {directional && (
+      {directional && options.length > 0 && selected && (
         <Field label={d.goal === "fat_loss" ? "How quickly would you like to lose weight?" : "How quickly would you like to gain?"}>
           <PaceCards
             value={selected.label}
@@ -608,13 +639,20 @@ function PaceStep({
           />
         </Field>
       )}
+      {directional && options.length === 0 && (
+        <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
+          {d.goal === "fat_loss"
+            ? "Your estimated maintenance is already at the lowest calories this plan will set, so there is no loss pace to choose. The plan will hold your weight steady."
+            : "There is no gain pace to choose with these numbers. The plan will hold at maintenance."}
+        </p>
+      )}
       <Field label="What matters most to you?" hint="Optional. Choose any that apply.">
         <Choices stagger multiple value={d.priorities} onChange={(v) => set("priorities", toggle(d.priorities, v))} options={PRIORITIES} />
       </Field>
       <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
         Simply Fit gives general fitness and nutrition guidance, not medical advice. If you're pregnant, managing a medical condition, or have a history of disordered
         eating, please check with a qualified professional before changing how you eat.
-        {usesMinorPlanLimits(Number(d.age)) ? " Before 18, the plan will not set a loss faster than 1 lb a week, and calories stay at or above the sedentary estimate for your age and sex." : ""}
+        {usesMinorPlanLimits(Number(d.age)) ? " Before 18, the plan will not set a loss faster than 1 lb a week, and calories stay at or above the sedentary estimate for your age and sex, or at your maintenance if that is lower." : ""}
       </p>
     </>
   );
@@ -742,7 +780,7 @@ function assumptionLines(skipped: Set<string>, d: Draft) {
   return lines;
 }
 
-function PlanReveal({ plan, lines, goal, onContinue }: { plan: Plan; lines: string[]; goal: string; onContinue: () => void }) {
+function PlanReveal({ plan, intake, units, lines, goal, onContinue }: { plan: Plan; intake: Intake; units: Settings["units"]; lines: string[]; goal: string; onContinue: () => void }) {
   const stats = [
     ["Calories", plan.calorieTarget.toLocaleString()],
     ["Protein", `${plan.proteinG} g`],
@@ -765,6 +803,7 @@ function PlanReveal({ plan, lines, goal, onContinue }: { plan: Plan; lines: stri
           </div>
         ))}
       </dl>
+      <NutritionNotices intake={intake} plan={plan} units={units} className="mt-6" />
       <div className="mt-6 rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
         {lines.length ? (
           <>

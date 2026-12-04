@@ -16,7 +16,7 @@ import { apiPost } from "@/lib/api";
 import type { PlannedExercise, Split, WorkoutDay } from "@/lib/types";
 import { BASIC_TEMPLATES, EXERCISES, dayForDate, plannedFrom, recommendedSplit, rotationSummary, syncRotation, templateSplit, TOOLS_FOR } from "@/lib/workouts";
 import { cn, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
-import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
+import { AI_NOTICE_COPY } from "@/lib/legal";
 
 export function SplitEditor() {
   const { data, updateProfile } = useStore();
@@ -270,13 +270,12 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
   const [result, setResult] = useState<{ reply: string; split: Split; engine: string } | null>(null);
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
   const intake = data.profile.intake!;
-  const wantsCloud = data.profile.settings.privacy.aiUsesHistory;
-  const cloud = wantsCloud && mode !== "demo";
+  const cloud = mode !== "demo";
 
   async function ask() {
     if (loading) return;
     if (!cloud && attachments.length) {
-      toast("Turn on cloud AI in Settings to send a photo or voice note.", "error");
+      toast("Photos and voice notes need the signed-in app. The browser demo can't send them.", "error");
       return;
     }
     setLoading(true);
@@ -340,7 +339,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
         <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={messages.length ? "Ask a follow-up, like “Can you detail today's exercises?”" : "e.g. 4 days a week, 45 minutes max, more focus on legs. I only have dumbbells on Fridays."} rows={3} />
           {cloud && <AiInputTools attachments={attachments} onChange={setAttachments} disabled={loading} />}
           <p className="text-[12px] leading-relaxed text-muted">
-            {mode === "demo" ? "This browser demo builds splits on this device and does not send them to OpenAI." : wantsCloud ? AI_ON_COPY : AI_OFF_COPY}{" "}
+            {mode === "demo" ? "This browser demo builds splits on this device and does not send them to OpenAI." : AI_NOTICE_COPY}{" "}
             <Link href="/settings" className="font-medium text-ink underline-offset-4 hover:underline">
               Settings
             </Link>

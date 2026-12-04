@@ -10,7 +10,7 @@ import { Field, Input } from "@/components/ui/field";
 import { authMode, signInWithEmail, signInWithGoogle, signUpWithEmail, startDemoSession } from "@/lib/auth";
 import type { PaidPlan } from "@/lib/billing";
 import { LegalAcceptFields } from "@/components/legal/document";
-import { LEGAL_ACCEPT_KEY, LEGAL_VERSION } from "@/lib/legal";
+import { currentPendingLegal, stashPendingLegal } from "@/lib/legal-client";
 import { safeInternalPath } from "@/lib/redirect";
 import { buildDemoSnapshot } from "@/lib/data/seed";
 import { readLocalSnapshot, writeLocalSnapshot } from "@/lib/data/local";
@@ -51,8 +51,8 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
     setLoading("email");
     try {
       if (mode === "signup") {
-        const { needsConfirmation } = await signUpWithEmail(email.trim(), password, name.trim(), afterAccount);
-        sessionStorage.setItem(LEGAL_ACCEPT_KEY, LEGAL_VERSION);
+        const legal = await currentPendingLegal();
+        const { needsConfirmation } = await signUpWithEmail(email.trim(), password, name.trim(), afterAccount, legal);
         if (needsConfirmation) return setSent(true);
         window.location.assign(afterAccount);
         return;
@@ -70,9 +70,9 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
   async function google() {
     setError(null);
     if (mode === "signup" && (!agreedTerms || !agreedPrivacy)) return setError("Check both boxes. An account requires the Terms of Service and the Privacy Policy.");
-    if (mode === "signup") sessionStorage.setItem(LEGAL_ACCEPT_KEY, LEGAL_VERSION);
     setLoading("google");
     try {
+      if (mode === "signup") stashPendingLegal(await currentPendingLegal());
       await signInWithGoogle(paidPlan ? afterAccount : mode === "signup" ? "/onboarding" : next, remember);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start Google sign-in.");

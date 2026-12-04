@@ -1,3 +1,4 @@
+import { LEGAL_DOCS, type AcceptedLegal, type LegalDoc } from "./legal";
 import type { AccountAccess, BillingState, Settings } from "./types";
 
 const PLANS: AccountAccess["plan"][] = ["none", "free", "paid", "unlimited", "granted"];
@@ -22,6 +23,14 @@ export interface BillingAccountRecord {
 export interface StoredConsent {
   acceptedAt: string;
   version: string;
+  /** Latest accepted version of each document, from consent_history. */
+  documents: AcceptedLegal;
+}
+
+export interface ConsentHistoryRow {
+  document?: unknown;
+  version?: unknown;
+  accepted_at?: unknown;
 }
 
 function asPlan(value: unknown): AccountAccess["plan"] {
@@ -60,9 +69,35 @@ export function mapBillingAccount(row: Record<string, unknown> | null | undefine
   };
 }
 
-export function mapConsent(row: { accepted_at?: unknown; version?: unknown } | null | undefined): StoredConsent | null {
-  if (!row || typeof row.accepted_at !== "string" || typeof row.version !== "string" || !row.version) return null;
-  return { acceptedAt: row.accepted_at, version: row.version };
+export function mapConsent(
+  row: { accepted_at?: unknown; version?: unknown } | null | undefined,
+  history?: ConsentHistoryRow[] | null
+): StoredConsent | null {
+  const documents: AcceptedLegal = {};
+  const seen: Partial<Record<LegalDoc, number>> = {};
+  let latestAt: string | null = null;
+  for (const h of history ?? []) {
+    if (typeof h.document !== "string" || !LEGAL_DOCS.includes(h.document as LegalDoc)) continue;
+    if (typeof h.version !== "string" || !h.version || typeof h.accepted_at !== "string") continue;
+    const at = Date.parse(h.accepted_at);
+    if (!Number.isFinite(at)) continue;
+    const doc = h.document as LegalDoc;
+    const prior = seen[doc];
+    if (prior === undefined || at >= prior) {
+      seen[doc] = at;
+      documents[doc] = h.version;
+    }
+    if (!latestAt || at > Date.parse(latestAt)) latestAt = h.accepted_at;
+  }
+  const rowAcceptedAt = row && typeof row.accepted_at === "string" ? row.accepted_at : null;
+  const rowVersion = row && typeof row.version === "string" && row.version ? row.version : null;
+  const rowOk = rowAcceptedAt !== null && rowVersion !== null;
+  if (!rowOk && !latestAt) return null;
+  return {
+    acceptedAt: rowOk ? rowAcceptedAt : (latestAt as string),
+    version: rowOk ? rowVersion : "",
+    documents,
+  };
 }
 
 export function billingState(account: BillingAccountRecord | null): BillingState {
@@ -84,7 +119,7 @@ export function overlayAuthority(settings: Settings, account: BillingAccountReco
     ...settings,
     access: { plan: account?.plan ?? "none", disabledAt: account?.disabledAt ?? null },
     billing: billingState(account),
-    legal: consent ?? { acceptedAt: null, version: null },
+    legal: consent ?? { acceptedAt: null, version: null, documents: {} },
   };
 }
 

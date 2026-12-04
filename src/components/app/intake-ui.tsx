@@ -176,7 +176,7 @@ export function PaceCards({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Pace">
+    <div className={cn("grid gap-2", options.length >= 3 ? "sm:grid-cols-3" : options.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")} role="radiogroup" aria-label="Pace">
       {options.map((o, i) => {
         const on = value === o.id;
         return (

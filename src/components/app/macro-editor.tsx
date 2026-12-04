@@ -5,6 +5,7 @@ import { PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { aggressiveGainMessage, aggressiveLossMessage, applyMacroTargets, caloriesForMacros, exceedsRecommendedGain, exceedsRecommendedLoss, MAX_CALORIES, minimumCalorieTarget } from "@/lib/plan";
+import { NutritionNotices } from "@/components/app/nutrition-notices";
 import { formatRate } from "@/lib/units";
 import type { Intake, Plan, Settings } from "@/lib/types";
 
@@ -30,13 +31,15 @@ export function MacroEditor({
   const calories = useMemo(() => caloriesForMacros(values), [values]);
   const preview = useMemo(() => applyMacroTargets(intake, plan, values, units), [intake, plan, units, values]);
   const minCalories = minimumCalorieTarget(intake, plan.maintenanceCalories);
+  const maxCalories = Math.max(MAX_CALORIES, minCalories);
   const fastLoss = exceedsRecommendedLoss(preview.levers.weeklyRateKg, units, intake.age);
   const fastGain = exceedsRecommendedGain(preview.levers.weeklyRateKg, intake, units);
   const paceNote = fastLoss ? aggressiveLossMessage(units, intake.age) : fastGain ? aggressiveGainMessage(intake, units) : null;
+  // Only impossible values are blocked. Anything else is allowed and shown with its warnings.
   const invalid =
     !Object.values(values).every((value) => Number.isFinite(value) && value >= 0) ||
     calories < minCalories ||
-    calories > MAX_CALORIES;
+    calories > maxCalories;
 
   async function apply() {
     if (invalid) return;
@@ -84,9 +87,10 @@ export function MacroEditor({
               {paceNote}
             </p>
           )}
+          {!invalid && <NutritionNotices intake={intake} plan={preview} units={units} />}
           {invalid && (
             <p className="rounded-xl bg-honey-soft px-3 py-2 text-[12px] text-honey">
-              Keep the macro total between {minCalories.toLocaleString()} and {MAX_CALORIES.toLocaleString()} kcal.
+              Keep the macro total between {minCalories.toLocaleString()} and {maxCalories.toLocaleString()} kcal.
             </p>
           )}
           <Button className="w-full" size="lg" disabled={invalid} loading={saving} onClick={apply}>

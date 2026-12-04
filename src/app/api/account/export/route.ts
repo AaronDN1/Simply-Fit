@@ -30,12 +30,13 @@ export async function GET(req: Request) {
     global: { headers: { Authorization: `Bearer ${auth.token}` } },
   });
   const uid = auth.user.id;
-  const [profileRes, billingRes, consentRes] = await Promise.all([
+  const [profileRes, billingRes, consentRes, historyRes] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
     supabase.from("billing_accounts").select("*").eq("user_id", uid).maybeSingle(),
     supabase.from("account_consents").select("accepted_at, version").eq("user_id", uid).maybeSingle(),
+    supabase.from("consent_history").select("document, version, accepted_at, source").eq("user_id", uid).order("accepted_at", { ascending: false }).limit(500),
   ]);
-  if (profileRes.error || billingRes.error || consentRes.error) {
+  if (profileRes.error || billingRes.error || consentRes.error || historyRes.error) {
     return NextResponse.json({ error: "The export could not be read. Please try again." }, { status: 503 });
   }
   if (!profileRes.data) return NextResponse.json({ error: "No profile to export." }, { status: 404 });
@@ -54,8 +55,10 @@ export async function GET(req: Request) {
         profileRes.data as Row,
         { id: uid, email: auth.user.email ?? "" },
         (billingRes.data as Row | null) ?? null,
-        consentRes.data
+        consentRes.data,
+        (historyRes.data ?? []) as Row[]
       ),
+      consentHistory: historyRes.data ?? [],
       foods: foods.rows.map(toFood),
       cardio: cardio.rows.map(toCardio),
       daily: daily.rows.map(toDaily),

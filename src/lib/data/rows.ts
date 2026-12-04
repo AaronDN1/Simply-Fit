@@ -1,4 +1,4 @@
-import { mapBillingAccount, mapConsent, overlayAuthority } from "../authority";
+import { mapBillingAccount, mapConsent, overlayAuthority, type ConsentHistoryRow } from "../authority";
 import { defaultSettings, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type WorkoutLog } from "../types";
 
 type Row = Record<string, unknown>;
@@ -52,7 +52,8 @@ export function profileFromRow(
   row: Row,
   user: { id: string; email: string },
   billing: Row | null,
-  consent: { accepted_at?: unknown; version?: unknown } | null
+  consent: { accepted_at?: unknown; version?: unknown } | null,
+  history: ConsentHistoryRow[] | null = null
 ): Profile {
   return {
     id: user.id,
@@ -64,7 +65,7 @@ export function profileFromRow(
     settings: overlayAuthority(
       { ...defaultSettings, ...((row.settings as object | null) ?? {}) },
       mapBillingAccount(billing),
-      mapConsent(consent)
+      mapConsent(consent, history)
     ),
     onboardedAt: typeof row.onboarded_at === "string" ? row.onboarded_at : null,
     createdAt: String(row.created_at),

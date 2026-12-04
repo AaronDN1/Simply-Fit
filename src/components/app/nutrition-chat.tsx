@@ -12,7 +12,7 @@ import { apiPost } from "@/lib/api";
 import { mealForTime, type EstimateItem, type EstimateResult } from "@/lib/foods";
 import type { Meal, SavedMeal } from "@/lib/types";
 import { cn, todayISO, uid } from "@/lib/utils";
-import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
+import { AI_NOTICE_COPY } from "@/lib/legal";
 import { readAccess } from "@/lib/admin";
 import { savedMealCapMessage } from "@/lib/plan-limits";
 import Link from "next/link";
@@ -38,9 +38,8 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
   const [logged, setLogged] = useState<{ calories: number; meal: Meal } | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingMeal, setSavingMeal] = useState(false);
-  const wantsCloud = data.profile.settings.privacy.aiUsesHistory;
-  const cloud = wantsCloud && mode !== "demo";
-  const aiNote = mode === "demo" ? "This browser demo uses the built-in estimator and does not send meals to OpenAI." : wantsCloud ? AI_ON_COPY : AI_OFF_COPY;
+  const cloud = mode !== "demo";
+  const aiNote = mode === "demo" ? "This browser demo uses the built-in estimator and does not send meals to OpenAI." : AI_NOTICE_COPY;
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -52,7 +51,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     const content = text.trim();
     if ((!content && !attachments.length) || thinking) return;
     if (!cloud && attachments.length) {
-      toast("Turn on cloud AI in Settings to send a photo or voice note.", "error");
+      toast("Photos and voice notes need the signed-in app. The browser demo can't send them.", "error");
       return;
     }
     setLogged(null);

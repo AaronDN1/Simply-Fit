@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { consumePlanUsage, readBillingAccount, serverEntitlements } from "@/lib/billing-store";
-import { isEligibleAge, LEGAL_VERSION } from "@/lib/legal";
+import { isEligibleAge } from "@/lib/legal";
 import { limitsFor, usagePeriod } from "@/lib/plan-limits";
 import { safeError } from "@/lib/safe-log";
 
@@ -72,9 +72,8 @@ export type CloudDecision =
   | { mode: "error"; status: number; error: string };
 
 /**
- * Cloud AI requires a signed-in user, the account setting, and a durable daily cap.
- * The built-in estimator is only for when the user left cloud AI off.
- * A request that asked for cloud AI never silently becomes that estimator.
+ * Cloud AI requires a signed-in user, current legal acceptance, and a durable daily cap.
+ * The built-in estimator is the browser demo only. A request that asked for cloud AI never silently becomes it.
  */
 export async function resolveCloudAi(opts: {
   req: Request;
@@ -103,14 +102,13 @@ export async function resolveCloudAi(opts: {
   try {
     const entitlements = await serverEntitlements(admin, opts.userId);
     if (entitlements.disabled) return { mode: "error", status: 403, error: "This account is disabled." };
-    if (entitlements.legalVersion !== LEGAL_VERSION) {
+    if (entitlements.legal.state !== "accepted") {
       return { mode: "error", status: 403, error: "Accept the current terms before using cloud AI." };
     }
   } catch (error) {
     safeError("ai eligibility", error);
     return { mode: "error", status: 503, error: "AI is unavailable until your account can be checked." };
   }
-  if (!profile.aiUsesHistory) return { mode: "error", status: 403, error: "Cloud AI is turned off in Settings." };
 
   const images = Math.max(0, opts.images ?? 0);
   const voiceNotes = Math.max(0, opts.voiceNotes ?? 0);

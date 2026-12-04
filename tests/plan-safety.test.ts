@@ -38,7 +38,9 @@ function text(plan: { explanation: string[]; warnings: string[] }) {
 describe("plan safety", () => {
   it("keeps a 16-year-old at the guideline floor without a muscle-protection claim", () => {
     const plan = generatePlan(intake({ age: 16, sex: "female", heightCm: 150, weightKg: 45, goalWeightKg: 42 }));
-    expect(plan.calorieTarget).toBeGreaterThanOrEqual(1800);
+    // The guideline floor never rises above maintenance, so a very small teen holds weight instead of gaining.
+    expect(plan.calorieTarget).toBeGreaterThanOrEqual(Math.min(1800, Math.floor(plan.maintenanceCalories / 10) * 10 - 10));
+    expect(plan.calorieTarget).toBeLessThanOrEqual(Math.ceil(plan.maintenanceCalories / 10) * 10);
     expect(plan.proteinG).toBeGreaterThanOrEqual(0);
     expect(plan.carbsG).toBeGreaterThanOrEqual(0);
     expect(plan.fatG).toBeGreaterThanOrEqual(0);
@@ -48,10 +50,15 @@ describe("plan safety", () => {
   });
 
   it("uses the higher guideline floor for a 16-year-old male and for unspecified sex", () => {
-    const male = generatePlan(intake({ age: 16, sex: "male", heightCm: 160, weightKg: 55 }));
-    const unspecified = generatePlan(intake({ age: 17, sex: "unspecified", heightCm: 160, weightKg: 55 }));
+    const big = { heightCm: 182, weightKg: 80, activityLevel: "active" as const, averageSteps: 9000 };
+    const male = generatePlan(intake({ age: 16, sex: "male", ...big }));
+    const unspecified = generatePlan(intake({ age: 17, sex: "unspecified", ...big }));
+    expect(male.maintenanceCalories).toBeGreaterThan(2450);
     expect(male.calorieTarget).toBeGreaterThanOrEqual(2400);
     expect(unspecified.calorieTarget).toBeGreaterThanOrEqual(2400);
+    // A smaller teen's floor stops at maintenance.
+    const small = generatePlan(intake({ age: 16, sex: "male", heightCm: 160, weightKg: 55 }));
+    expect(small.calorieTarget).toBeGreaterThanOrEqual(Math.floor(small.maintenanceCalories / 10) * 10 - 10);
   });
 
   it("does not emit negative macros when a heavy adult is pushed to a very low target", () => {

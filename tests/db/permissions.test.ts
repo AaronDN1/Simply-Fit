@@ -1,0 +1,303 @@
+/**
+ * Database permission and integrity tests against the local Supabase stack.
+ * Run with `npm run test:db`. Skipped by `npm test` because the local URL is unset.
+ *
+ * `it.fails` marks a confirmed gap: the body states the correct behavior and
+ * passes only while the gap exists.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+const URL = process.env.LOCAL_SUPABASE_URL ?? "";
+const ANON = process.env.LOCAL_SUPABASE_ANON_KEY ?? "";
+const SERVICE = process.env.LOCAL_SUPABASE_SERVICE_KEY ?? "";
+const enabled = Boolean(ANON && SERVICE) && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(URL);
+
+const options = { auth: { persistSession: false, autoRefreshToken: false } };
+const PASSWORD = "local-test-password-1";
+const today = new Date().toISOString().slice(0, 10);
+
+type Account = { id: string; email: string; client: SupabaseClient };
+
+let service: SupabaseClient;
+let a: Account;
+let b: Account;
+
+async function makeAccount(label: string): Promise<Account> {
+  const email = `audit-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+  const created = await service.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error(created.error?.message ?? "createUser failed");
+  const client = createClient(URL, ANON, options);
+  const signed = await client.auth.signInWithPassword({ email, password: PASSWORD });
+  if (signed.error) throw new Error(signed.error.message);
+  const id = created.data.user.id;
+  const onboarded = await client.from("profiles").update({ intake: { age: 30 }, onboarded_at: new Date().toISOString() }).eq("id", id);
+  if (onboarded.error) throw new Error(onboarded.error.message);
+  return { id, email, client };
+}
+
+function food(userId: string, patch: Record<string, unknown> = {}) {
+  return { id: crypto.randomUUID(), user_id: userId, date: today, meal: "lunch", name: "Test food", quantity: "1", calories: 100, protein_g: 10, carbs_g: 10, fat_g: 2, source: "manual", ...patch };
+}
+
+describe.skipIf(!enabled)("local database: cross-account isolation", () => {
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    a = await makeAccount("a");
+    b = await makeAccount("b");
+  });
+
+  afterAll(async () => {
+    for (const account of [a, b]) if (account) await service.auth.admin.deleteUser(account.id);
+  });
+
+  it("anonymous callers read no profiles", async () => {
+    const anon = createClient(URL, ANON, options);
+    const res = await anon.from("profiles").select("id");
+    expect(res.data ?? []).toHaveLength(0);
+  });
+
+  it("a user cannot read another user's profile, billing, or consent", async () => {
+    const [profile, billing, consent] = await Promise.all([
+      a.client.from("profiles").select("id").eq("id", b.id),
+      a.client.from("billing_accounts").select("user_id").eq("user_id", b.id),
+      a.client.from("account_consents").select("user_id").eq("user_id", b.id),
+    ]);
+    expect(profile.data ?? []).toHaveLength(0);
+    expect(billing.data ?? []).toHaveLength(0);
+    expect(consent.data ?? []).toHaveLength(0);
+  });
+
+  it("a user cannot change another user's profile", async () => {
+    const res = await a.client.from("profiles").update({ display_name: "hijacked" }).eq("id", b.id).select("id");
+    expect(res.data ?? []).toHaveLength(0);
+    const check = await service.from("profiles").select("display_name").eq("id", b.id).single();
+    expect(check.data?.display_name).not.toBe("hijacked");
+  });
+
+  it("a user cannot write food into another user's log, directly or through save_food_meal", async () => {
+    const direct = await a.client.from("food_entries").insert(food(b.id));
+    expect(direct.error).not.toBeNull();
+    const rpc = await a.client.rpc("save_food_meal", { p_user: b.id, p_rows: [food(b.id)] });
+    expect(rpc.error).not.toBeNull();
+  });
+
+  it("a user cannot take over another user's food entry id", async () => {
+    const mine = food(b.id);
+    await b.client.from("food_entries").insert(mine);
+    const res = await a.client.from("food_entries").upsert({ ...mine, user_id: a.id, name: "stolen" });
+    expect(res.error).not.toBeNull();
+    const check = await service.from("food_entries").select("user_id, name").eq("id", mine.id).single();
+    expect(check.data).toEqual({ user_id: b.id, name: "Test food" });
+  });
+});
+
+describe.skipIf(!enabled)("local database: billing and authority tables", () => {
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    a = await makeAccount("authority");
+  });
+
+  afterAll(async () => {
+    if (a) await service.auth.admin.deleteUser(a.id);
+  });
+
+  it("a user can read their own billing row but cannot change it", async () => {
+    const own = await a.client.from("billing_accounts").select("plan").eq("user_id", a.id);
+    expect(own.data).toEqual([{ plan: "none" }]);
+    const upd = await a.client.from("billing_accounts").update({ plan: "unlimited" }).eq("user_id", a.id);
+    expect(upd.error).not.toBeNull();
+    const ins = await a.client.from("billing_accounts").upsert({ user_id: a.id, plan: "unlimited" });
+    expect(ins.error).not.toBeNull();
+  });
+
+  it("a user cannot record their own legal acceptance", async () => {
+    const res = await a.client.from("account_consents").insert({ user_id: a.id, accepted_at: new Date().toISOString(), version: "forged" });
+    expect(res.error).not.toBeNull();
+  });
+
+  it("consent history: a user reads their own rows and cannot write, change, or delete them", async () => {
+    const seeded = await service.from("consent_history").insert({ user_id: a.id, document: "terms", version: "v-test", source: "gate" }).select("id").single();
+    expect(seeded.error).toBeNull();
+    const id = seeded.data?.id as number;
+
+    const own = await a.client.from("consent_history").select("document, version").eq("user_id", a.id);
+    expect(own.data).toEqual([{ document: "terms", version: "v-test" }]);
+
+    const forged = await a.client.from("consent_history").insert({ user_id: a.id, document: "privacy", version: "forged", source: "gate" });
+    expect(forged.error).not.toBeNull();
+    const edited = await a.client.from("consent_history").update({ version: "forged" }).eq("id", id);
+    const removed = await a.client.from("consent_history").delete().eq("id", id);
+    expect(edited.error ?? removed.error).not.toBeNull();
+
+    const check = await service.from("consent_history").select("version").eq("id", id).single();
+    expect(check.data?.version).toBe("v-test");
+  });
+
+  it("consent history is append-only even for the service role", async () => {
+    const row = await service.from("consent_history").insert({ user_id: a.id, document: "privacy", version: "v-append", source: "gate" }).select("id").single();
+    expect(row.error).toBeNull();
+    const id = row.data?.id as number;
+    const edited = await service.from("consent_history").update({ version: "changed" }).eq("id", id);
+    expect(edited.error).not.toBeNull();
+    const removed = await service.from("consent_history").delete().eq("id", id);
+    expect(removed.error).not.toBeNull();
+  });
+
+  it("deleting an account still erases its consent history", async () => {
+    const gone = await makeAccount("erase");
+    await service.from("consent_history").insert({ user_id: gone.id, document: "terms", version: "v1", source: "gate" });
+    const del = await service.auth.admin.deleteUser(gone.id);
+    expect(del.error).toBeNull();
+    const left = await service.from("consent_history").select("id").eq("user_id", gone.id);
+    expect(left.data ?? []).toHaveLength(0);
+  });
+
+  it("consent history rejects unknown documents and sources", async () => {
+    const doc = await service.from("consent_history").insert({ user_id: a.id, document: "other", version: "v1", source: "gate" });
+    const source = await service.from("consent_history").insert({ user_id: a.id, document: "terms", version: "v1", source: "other" });
+    expect(doc.error).not.toBeNull();
+    expect(source.error).not.toBeNull();
+  });
+
+  it("plan, billing, and legal keys written into profile settings are stripped", async () => {
+    await a.client.from("profiles").update({ settings: { access: { plan: "unlimited" }, billing: { status: "active" }, legal: { version: "x" }, units: { weight: "kg", height: "metric" } } }).eq("id", a.id);
+    const row = await service.from("profiles").select("settings").eq("id", a.id).single();
+    const settings = row.data?.settings as Record<string, unknown>;
+    expect(settings.access).toBeUndefined();
+    expect(settings.billing).toBeUndefined();
+    expect(settings.legal).toBeUndefined();
+    expect(settings.units).toEqual({ weight: "kg", height: "metric" });
+  });
+
+  it("a user cannot repoint their profile email", async () => {
+    await a.client.from("profiles").update({ email: "someone-else@example.test" }).eq("id", a.id);
+    const row = await service.from("profiles").select("email").eq("id", a.id).single();
+    expect(row.data?.email).toBe(a.email);
+  });
+
+  it("a user cannot call the server-only usage or checkout functions", async () => {
+    const usage = await a.client.rpc("consume_plan_usage", { p_user: a.id, p_items: [] });
+    const claim = await a.client.rpc("claim_billing_checkout", { p_user: a.id, p_token: crypto.randomUUID() });
+    const release = await a.client.rpc("release_billing_checkout", { p_user: a.id, p_token: crypto.randomUUID() });
+    expect(usage.error).not.toBeNull();
+    expect(claim.error).not.toBeNull();
+    expect(release.error).not.toBeNull();
+  });
+
+  /** 0002 revoked this from `public` only; Supabase grants anon and authenticated separately. The app no longer calls it. */
+  it.fails("the retired consume_ai_quota function cannot be called without the service role", async () => {
+    const anon = createClient(URL, ANON, options);
+    const byAnon = await anon.rpc("consume_ai_quota", { p_user: a.id, p_bucket: "probe", p_limit: 1000 });
+    const byUser = await a.client.rpc("consume_ai_quota", { p_user: a.id, p_bucket: "probe", p_limit: 1000 });
+    expect(byAnon.error).not.toBeNull();
+    expect(byUser.error).not.toBeNull();
+  });
+
+  it("a user reads nothing from the audit log, usage counters, Stripe events, or checkout claims", async () => {
+    for (const table of ["admin_audit_log", "ai_usage", "ai_rate_limits", "stripe_events", "billing_checkout_claims"]) {
+      const res = await a.client.from(table).select("*").limit(1);
+      expect(res.error !== null || (res.data ?? []).length === 0, table).toBe(true);
+    }
+  });
+
+  it("saved meals are capped at the plan limit in the database", async () => {
+    const meals = Array.from({ length: 11 }, (_, i) => ({ id: `m${i}`, name: `Meal ${i}`, meal: "lunch", items: [], createdAt: new Date().toISOString() }));
+    const res = await a.client.from("profiles").update({ settings: { savedMeals: meals } }).eq("id", a.id);
+    expect(res.error).not.toBeNull();
+  });
+});
+
+describe.skipIf(!enabled)("local database: age gate and data integrity", () => {
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    a = await makeAccount("integrity");
+  });
+
+  afterAll(async () => {
+    if (a) await service.auth.admin.deleteUser(a.id);
+  });
+
+  it("rejects an intake age under 16", async () => {
+    const res = await a.client.from("profiles").update({ intake: { age: 15 } }).eq("id", a.id);
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects negative food calories", async () => {
+    const res = await a.client.from("food_entries").insert(food(a.id, { calories: -5 }));
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects NaN macro values", async () => {
+    const res = await a.client.from("food_entries").insert(food(a.id, { protein_g: "NaN" }));
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects infinite macro values", async () => {
+    const res = await a.client.from("food_entries").insert(food(a.id, { fat_g: "Infinity" }));
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects negative macro values", async () => {
+    const res = await a.client.from("food_entries").insert(food(a.id, { carbs_g: -40 }));
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects a negative body weight", async () => {
+    const res = await a.client.from("daily_logs").upsert({ user_id: a.id, date: today, weight_kg: -5 });
+    expect(res.error).not.toBeNull();
+  });
+
+  it("rejects negative steps and more than 24 hours of sleep", async () => {
+    const steps = await a.client.from("daily_logs").upsert({ user_id: a.id, date: today, steps: -100 });
+    const sleep = await a.client.from("daily_logs").upsert({ user_id: a.id, date: today, sleep_hours: 30 });
+    expect(steps.error).not.toBeNull();
+    expect(sleep.error).not.toBeNull();
+  });
+
+  it("rejects a stored plan with a negative calorie target", async () => {
+    const res = await a.client.from("profiles").update({ plan: { calorieTarget: -500, proteinG: -10, carbsG: 0, fatG: 0 } }).eq("id", a.id);
+    expect(res.error).not.toBeNull();
+  });
+
+  it("documents a low-severity leak: any signed-in user can ask whether another account's age is eligible", async () => {
+    const other = await makeAccount("eligible");
+    const res = await a.client.rpc("profile_is_eligible", { uid: other.id });
+    expect(res.data).toBe(true);
+    await service.auth.admin.deleteUser(other.id);
+  });
+});
+
+describe.skipIf(!enabled)("local database: health import race", () => {
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    a = await makeAccount("health");
+  });
+
+  afterAll(async () => {
+    if (a) await service.auth.admin.deleteUser(a.id);
+  });
+
+  /** Mirrors the read-then-write in src/app/api/health/ingest/route.ts (lines 88–93). */
+  it.fails("a health sync does not erase a settings change saved while it was running", async () => {
+    await a.client.from("profiles").update({ settings: { units: { weight: "lb", height: "imperial" } }, updated_at: new Date().toISOString() }).eq("id", a.id);
+    const read = await a.client.from("profiles").select("settings").eq("id", a.id).single();
+    const stale = (read.data?.settings ?? {}) as Record<string, unknown>;
+
+    await a.client.from("profiles").update({ settings: { ...stale, units: { weight: "kg", height: "metric" } }, updated_at: new Date().toISOString() }).eq("id", a.id);
+
+    const health = { appleHealth: "connected", lastSyncAt: new Date().toISOString() };
+    await a.client.from("profiles").update({ settings: { ...stale, health } }).eq("id", a.id);
+
+    const after = await service.from("profiles").select("settings").eq("id", a.id).single();
+    expect((after.data?.settings as { units: { weight: string } }).units.weight).toBe("kg");
+  });
+
+  it("a health sync write leaves updated_at unchanged, so other tabs cannot detect it", async () => {
+    const before = await service.from("profiles").select("updated_at, settings").eq("id", a.id).single();
+    const settings = (before.data?.settings ?? {}) as Record<string, unknown>;
+    await a.client.from("profiles").update({ settings: { ...settings, health: { healthConnect: "connected" } } }).eq("id", a.id);
+    const after = await service.from("profiles").select("updated_at").eq("id", a.id).single();
+    expect(after.data?.updated_at).toBe(before.data?.updated_at);
+  });
+});

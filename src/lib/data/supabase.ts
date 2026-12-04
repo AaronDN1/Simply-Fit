@@ -30,7 +30,7 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
           check(res);
           return (res.data ?? []) as Row[];
         });
-      const [p, f, c, d, w, billing, consent] = await Promise.all([
+      const [p, f, c, d, w, billing, consent, history] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
         year("food_entries", "created_at"),
         year("cardio_entries", "created_at"),
@@ -38,8 +38,9 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
         year("workout_logs", "date"),
         supabase.from("billing_accounts").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("account_consents").select("accepted_at, version").eq("user_id", uid).maybeSingle(),
+        supabase.from("consent_history").select("document, version, accepted_at, source").eq("user_id", uid).order("accepted_at", { ascending: false }).limit(200),
       ]);
-      [p, d, billing, consent].forEach(check);
+      [p, d, billing, consent, history].forEach(check);
 
       let row = p.data as Row | null;
       if (!row) {
@@ -55,7 +56,8 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
         row,
         { id: uid, email: user.email },
         billing.data as Row | null,
-        consent.data as { accepted_at?: unknown; version?: unknown } | null
+        consent.data as { accepted_at?: unknown; version?: unknown } | null,
+        (history.data ?? []) as Row[]
       );
       return {
         profile,

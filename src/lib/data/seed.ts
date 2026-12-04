@@ -132,8 +132,8 @@ export function buildDemoSnapshot(id: string, email: string, name: string): Snap
       settings: {
         units: { weight: "lb", height: "imperial" },
         notifications: { dailyPlan: true, mealReminders: false, workoutReminders: true, weeklyReview: true },
-        privacy: { aiUsesHistory: true, productAnalytics: false },
-        legal: { acceptedAt: null, version: null },
+        privacy: { productAnalytics: false },
+        legal: { acceptedAt: null, version: null, documents: {} },
         health: { appleHealth: "not_connected", healthConnect: "not_connected", lastSyncAt: null },
         savedMeals: [],
       },

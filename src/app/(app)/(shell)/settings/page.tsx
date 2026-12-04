@@ -7,15 +7,17 @@ import { Apple, ArrowRight, Download, LogOut, Smartphone } from "lucide-react";
 import { ThemeSwitch } from "@/components/theme";
 import { Badge, Card, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Segmented, Toggle, UnitInput } from "@/components/ui/field";
+import { Field, Input, Segmented, UnitInput } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
 import { accessToken, deleteAccount, linkGoogle, linkedProviders, signOut, updateEmail, updatePassword } from "@/lib/auth";
 import { detectDevice, HEALTH_SYNC_UI, nativeBridge, PLATFORM_LABEL, type HealthPlatform } from "@/lib/health";
 import { LegalLinks, SupportEmail } from "@/components/legal/document";
-import { AI_OFF_COPY, AI_ON_COPY } from "@/lib/legal";
-import { buildPlan } from "@/lib/plan";
+import { AI_NOTICE_COPY } from "@/lib/legal";
+import { rebuildPlan } from "@/lib/plan";
+import { goalWeightFlags } from "@/lib/nutrition-policy";
+import { FlagRow } from "@/components/app/nutrition-notices";
 import { displayWeight, inputWeightToKg } from "@/lib/units";
 import type { Settings } from "@/lib/types";
 import { addDays, cn, todayISO, uid } from "@/lib/utils";
@@ -73,7 +75,7 @@ export default function SettingsPage() {
   const setSettings = (patch: Partial<Settings>) => updateProfile((p) => ({ settings: { ...p.settings, ...patch } }));
 
   function setUnits(units: Settings["units"]) {
-    updateProfile((p) => ({ settings: { ...p.settings, units }, plan: p.intake && p.plan ? buildPlan(p.intake, p.plan.levers, { units }) : p.plan }));
+    updateProfile((p) => ({ settings: { ...p.settings, units }, plan: p.intake && p.plan ? rebuildPlan(p.intake, p.plan, units) : p.plan }));
     if (goalWeight !== "" && profile.intake?.goalWeightKg) setGoalWeight(displayWeight(profile.intake.goalWeightKg, units));
   }
 
@@ -314,6 +316,7 @@ export default function SettingsPage() {
                 Save
               </Button>
             </form>
+            {intake && goalWeightFlags(intake).map((flag) => <FlagRow key={flag.id} flag={flag} />)}
             <div className="flex flex-wrap gap-2">
               <Link href="/plan" className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
                 Adjust my plan
@@ -330,20 +333,11 @@ export default function SettingsPage() {
         </Section>
 
         <Section title="Privacy" description="Your account data is stored for your plan. It is not sold.">
-          <div className="divide-y divide-line">
-            <Toggle
-              label="Use cloud AI for meals and workouts"
-              description={
-                mode === "demo"
-                  ? "This browser demo never sends data to OpenAI. In the hosted app, this sends meal text, photos, and voice notes, plus diet preferences and allergies."
-                  : settings.privacy.aiUsesHistory
-                    ? AI_ON_COPY
-                    : AI_OFF_COPY
-              }
-              checked={settings.privacy.aiUsesHistory}
-              onChange={(v) => setSettings({ privacy: { ...settings.privacy, aiUsesHistory: v } })}
-            />
-          </div>
+          <p className="text-[13px] leading-relaxed text-muted">
+            {mode === "demo"
+              ? "This browser demo never sends data to OpenAI. In the hosted app, meal text, photos, and voice notes are sent to produce estimates."
+              : AI_NOTICE_COPY}
+          </p>
           <LegalLinks className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[13px] text-muted" />
           <p className="mt-4 text-[13px] leading-relaxed text-muted">
             Account help, privacy questions, and anything else: <SupportEmail />

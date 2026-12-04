@@ -9,7 +9,8 @@ import { Logo, LogoMark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { LegalAcceptFields, SupportEmail } from "@/components/legal/document";
 import { ImpersonationBar } from "@/components/app/impersonation-bar";
-import { hasAcceptedLegal, LEGAL_ACCEPT_KEY, LEGAL_VERSION } from "@/lib/legal";
+import { legalFromSettings, legalStatus, REQUIRED_LEGAL, type RequiredLegal } from "@/lib/legal";
+import { fetchRequiredLegal } from "@/lib/legal-client";
 import { isAdminEmail, readAccess } from "@/lib/admin";
 import { consumeAdminReturn } from "@/lib/impersonation";
 import { accessToken, authMode, signOut } from "@/lib/auth";
@@ -24,15 +25,25 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   const adminRoute = path.startsWith("/admin");
   const actorIsAdmin = isAdminEmail(actor?.email);
   const disabled = Boolean(readAccess(data.profile.settings).disabledAt);
-  const accepted = hasAcceptedLegal(data.profile.settings.legal);
-  const [mounted, setMounted] = useState(false);
+  // The server says what is required. Until it answers we show the splash, never the agreement screen.
+  const [required, setRequired] = useState<RequiredLegal | null>(null);
+  const legal = legalStatus(required, legalFromSettings(data.profile.settings.legal));
+  const accepted = legal.state === "accepted";
   const [saving, setSaving] = useState(false);
   const [legalError, setLegalError] = useState<string | null>(null);
-  const writing = useRef(false);
+  // A signup acceptance may be waiting on the server (email metadata or the Google cookie). Check once before prompting.
+  const [pendingChecked, setPendingChecked] = useState(false);
+  const checking = useRef(false);
 
-  useEffect(() => setMounted(true), []);
-
-  const sessionAccepted = mounted && window.sessionStorage.getItem(LEGAL_ACCEPT_KEY) === LEGAL_VERSION;
+  useEffect(() => {
+    let live = true;
+    fetchRequiredLegal().then((r) => {
+      if (live) setRequired(r ?? REQUIRED_LEGAL);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (status === "signed_out") {
@@ -46,38 +57,43 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     }
   }, [status, accepted, onboarded, onOnboarding, adminRoute, actorIsAdmin, disabled, path, router]);
 
-  async function persistConsent() {
+  /** Tells the server, then mirrors the result in the open session. Returns whether it was recorded. */
+  async function persistConsent(source: "gate" | "pending") {
+    if (!required) return false;
     if (authMode === "supabase") {
       const token = await accessToken();
       const res = await fetch("/api/account/consent", {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ source }),
       });
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      const body = (await res.json().catch(() => null)) as { error?: string; accepted?: boolean } | null;
       if (!res.ok) throw new Error(body?.error ?? "We couldn't save your agreement.");
+      if (!body?.accepted) return false;
     }
+    const documents = Object.fromEntries(Object.entries(required).filter(([, v]) => v)) as Record<string, string>;
     await updateProfile((p) => ({
-      settings: { ...p.settings, legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION } },
+      settings: { ...p.settings, legal: { acceptedAt: new Date().toISOString(), version: required.terms ?? "", documents } },
     }));
+    return true;
   }
 
+  const needsPendingCheck = status === "ready" && legal.state === "needed" && authMode === "supabase" && !impersonating && !pendingChecked;
   useEffect(() => {
-    if (status !== "ready" || accepted || !sessionAccepted || writing.current) return;
-    writing.current = true;
-    persistConsent().catch(() => {
-      writing.current = false;
-      setLegalError("We couldn't save your agreement. Please try again.");
-    });
-    // persistConsent closes over the latest updateProfile. Re-running after a failed save is handled by writing.current.
+    if (!needsPendingCheck || checking.current) return;
+    checking.current = true;
+    persistConsent("pending")
+      .catch(() => undefined)
+      .finally(() => setPendingChecked(true));
+    // persistConsent closes over the latest updateProfile and required versions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, accepted, sessionAccepted]);
+  }, [needsPendingCheck]);
 
   async function accept() {
     setLegalError(null);
     setSaving(true);
-    sessionStorage.setItem(LEGAL_ACCEPT_KEY, LEGAL_VERSION);
     try {
-      await persistConsent();
+      await persistConsent("gate");
     } catch (e) {
       setLegalError(e instanceof Error ? e.message : "We couldn't save your agreement.");
     } finally {
@@ -99,7 +115,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const showLegal = status === "ready" && mounted && !impersonating && !accepted && (!sessionAccepted || Boolean(legalError));
+  const showLegal = status === "ready" && !impersonating && legal.state === "needed" && (authMode !== "supabase" || pendingChecked);
   const ready = status === "ready" && (impersonating || accepted) && (onboarded || onOnboarding || (adminRoute && actorIsAdmin));
   if (status === "ready" && disabled && !impersonating) {
     return (
@@ -149,7 +165,7 @@ function LegalGate({ onAccept, saving, error }: { onAccept: () => void; saving: 
         <Logo href="/" />
         <h1 className="mt-8 font-display text-[36px] leading-[1.05] tracking-tight">Before you continue</h1>
         <p className="mt-3 text-[15px] leading-relaxed text-muted">
-          The Terms of Service and the Privacy Policy are a contract. Both boxes are required. Simply Fit may suspend or ban an account at any time. The app stores your plan and logs, and cloud AI sends meal text, photos, and voice notes to OpenAI when that setting is on.
+          The Terms of Service and the Privacy Policy are a contract. Both boxes are required. Simply Fit may suspend or ban an account at any time. The app stores your plan and logs, and the AI features send meal text, photos, and voice notes to OpenAI to produce estimates.
         </p>
         <LegalAcceptFields className="mt-5" terms={terms} privacy={privacy} onTerms={setTerms} onPrivacy={setPrivacy} />
         <p className="mt-4 text-[13px] text-muted">

@@ -9,6 +9,7 @@ import { preferredOrigin } from "./site-url";
 import { safeInternalPath } from "./redirect";
 import { readImpersonation, writeImpersonation } from "./impersonation";
 import { writeRememberPreference } from "./session-cookie";
+import type { PendingLegal } from "./legal";
 
 export interface AuthUser {
   id: string;
@@ -116,7 +117,7 @@ function assertNotImpersonating() {
   if (readImpersonation()) throw new Error("End impersonation before changing sign-in details.");
 }
 
-export async function signUpWithEmail(email: string, password: string, name: string, next = "/onboarding") {
+export async function signUpWithEmail(email: string, password: string, name: string, next = "/onboarding", legal: PendingLegal | null = null) {
   const sb = getSupabaseBrowser();
   const safeNext = safeInternalPath(next, "/onboarding");
   if (sb) {
@@ -124,7 +125,7 @@ export async function signUpWithEmail(email: string, password: string, name: str
     const { data, error } = await sb.auth.signUp({
       email,
       password,
-      options: { data: { full_name: name }, emailRedirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(safeNext)}` },
+      options: { data: { full_name: name, ...(legal ? { legal_accepted: legal } : {}) }, emailRedirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(safeNext)}` },
     });
     if (error) throw new Error(error.message);
     return { needsConfirmation: !data.session };
