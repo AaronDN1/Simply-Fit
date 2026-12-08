@@ -16,6 +16,11 @@ export function webhookShouldProcess(status: "absent" | "pending" | "completed")
   return status !== "completed";
 }
 
+/** True when the event belongs to the other Stripe mode (test vs live). Acknowledge with 200 so Stripe does not retry. */
+export function shouldIgnoreStripeWebhook(eventLivemode: boolean, keyLivemode: boolean | null) {
+  return keyLivemode == null || eventLivemode !== keyLivemode;
+}
+
 export function subscriptionToKeep(
   subscriptions: { id: string; status: string; created: number }[],
   preferredId: string | null,

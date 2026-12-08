@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { webhookShouldProcess } from "@/lib/billing-safety";
+import { shouldIgnoreStripeWebhook, webhookShouldProcess } from "@/lib/billing-safety";
 import { customerIdFromCharge, currentStripeLivemode, getStripe, syncCustomerSubscription } from "@/lib/stripe-server";
 import { safeError } from "@/lib/safe-log";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
@@ -44,8 +44,7 @@ export async function POST(req: Request) {
   if (!event) return NextResponse.json({ error: "Invalid Stripe signature." }, { status: 400 });
 
   const mode = currentStripeLivemode();
-  if (mode == null || event.livemode !== mode) {
-    // The other Stripe mode's events are valid for Stripe but not for this deployment. Acknowledge them so Stripe does not retry for days.
+  if (shouldIgnoreStripeWebhook(event.livemode, mode)) {
     return NextResponse.json({ received: true, ignored: true });
   }
 

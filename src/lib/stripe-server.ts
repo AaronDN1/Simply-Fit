@@ -40,6 +40,7 @@ export function publicOrigin(requestUrl: string) {
 }
 
 export function billingFailure(error: unknown) {
+  if (error instanceof StripeCatalogError) return error.message;
   const record = typeof error === "object" && error !== null ? (error as { type?: string; code?: string; message?: string }) : {};
   console.error("[billing]", record.type || "error", record.code || "unknown");
   const raw = record.message || (error instanceof Error ? error.message : "");

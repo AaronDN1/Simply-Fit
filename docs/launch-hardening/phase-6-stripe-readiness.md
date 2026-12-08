@@ -55,5 +55,14 @@ Status: code hardening done in the repo. Sandbox-to-live SQL is in `sandbox-bill
 
 ## Verification
 
-- `tests/stripe-catalog.test.ts`, `tests/billing-customer-queue.test.ts`, existing `tests/billing-safety.test.ts`.
+- `tests/stripe-catalog.test.ts`, `tests/billing-customer-queue.test.ts`, `tests/billing-safety.test.ts` (includes `shouldIgnoreStripeWebhook` for finding B3).
+- `billingFailure` surfaces `StripeCatalogError` messages to checkout/portal callers.
 - End-to-end Stripe sandbox flows are manual (test clocks and cards).
+
+### Automated check (Dec 7)
+
+```bash
+npx vitest run tests/stripe-catalog.test.ts tests/billing-customer-queue.test.ts tests/billing-safety.test.ts
+```
+
+Expected: all tests pass (13+ in billing-safety after B3 helper test).

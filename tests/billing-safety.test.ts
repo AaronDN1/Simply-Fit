@@ -9,6 +9,7 @@ import {
   reconcileIssues,
   stripeLivemodeFromKey,
   subscriptionToKeep,
+  shouldIgnoreStripeWebhook,
   webhookShouldProcess,
 } from "../src/lib/billing-safety";
 
@@ -34,6 +35,13 @@ describe("webhook retry", () => {
     expect(webhookShouldProcess("absent")).toBe(true);
     expect(webhookShouldProcess("pending")).toBe(true);
     expect(webhookShouldProcess("completed")).toBe(false);
+  });
+
+  it("ignores webhooks from the other Stripe mode or when the key mode is unknown", () => {
+    expect(shouldIgnoreStripeWebhook(true, false)).toBe(true);
+    expect(shouldIgnoreStripeWebhook(false, true)).toBe(true);
+    expect(shouldIgnoreStripeWebhook(true, true)).toBe(false);
+    expect(shouldIgnoreStripeWebhook(false, null)).toBe(true);
   });
 });
 
