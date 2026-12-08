@@ -8,7 +8,6 @@ import { Logo, LogoMark } from "@/components/logo";
 import { ThemeSwitch } from "@/components/theme";
 import { useStore } from "@/lib/store";
 import { signOut } from "@/lib/auth";
-import { isAdminEmail } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -32,7 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const { data, mode, actor, impersonating } = useStore();
-  const showAdmin = isAdminEmail(actor?.email);
+  const showAdmin = Boolean(actor?.isAdmin);
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
 
   async function logout() {

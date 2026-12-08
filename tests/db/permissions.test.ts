@@ -82,6 +82,26 @@ describe.skipIf(!enabled)("local database: cross-account isolation", () => {
     expect(rpc.error).not.toBeNull();
   });
 
+  it("a user cannot read or write another user's daily log or workout log", async () => {
+    const day = today;
+    await b.client.from("daily_logs").upsert({ user_id: b.id, date: day, steps: 1000 });
+    await b.client.from("workout_logs").upsert({ id: crypto.randomUUID(), user_id: b.id, date: day, day_id: "d1", day_name: "Day", sets: [], notes: "", started_at: new Date().toISOString() });
+    const dailyRead = await a.client.from("daily_logs").select("steps").eq("user_id", b.id);
+    const workoutRead = await a.client.from("workout_logs").select("id").eq("user_id", b.id);
+    expect(dailyRead.data ?? []).toHaveLength(0);
+    expect(workoutRead.data ?? []).toHaveLength(0);
+    expect((await a.client.from("daily_logs").upsert({ user_id: b.id, date: day, steps: 1 })).error).not.toBeNull();
+  });
+
+  it("a user cannot read ai usage counters or stripe event logs", async () => {
+    await service.from("ai_usage").upsert({ user_id: b.id, bucket: "nutrition_text", period_key: today, hits: 1 });
+    await service.from("stripe_events").insert({ id: `evt_${crypto.randomUUID().slice(0, 8)}`, type: "test.event", status: "completed" });
+    const usage = await a.client.from("ai_usage").select("hits").eq("user_id", b.id);
+    const events = await a.client.from("stripe_events").select("id").limit(1);
+    expect(usage.data ?? []).toHaveLength(0);
+    expect(events.data ?? []).toHaveLength(0);
+  });
+
   it("a user cannot take over another user's food entry id", async () => {
     const mine = food(b.id);
     await b.client.from("food_entries").insert(mine);
@@ -299,5 +319,99 @@ describe.skipIf(!enabled)("local database: health import race", () => {
     await a.client.from("profiles").update({ settings: { ...settings, health: { healthConnect: "connected" } } }).eq("id", a.id);
     const after = await service.from("profiles").select("updated_at").eq("id", a.id).single();
     expect(after.data?.updated_at).toBe(before.data?.updated_at);
+  });
+});
+
+describe.skipIf(!enabled)("local database: AI usage refunds", () => {
+  let u: Account;
+
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    u = await makeAccount("refund");
+  });
+
+  afterAll(async () => {
+    if (u) await service.auth.admin.deleteUser(u.id);
+  });
+
+  async function hits() {
+    const row = await service.from("ai_usage").select("hits").eq("user_id", u.id).eq("bucket", "nutrition_text").eq("period_key", today).maybeSingle();
+    return row.data?.hits ?? 0;
+  }
+
+  it("gives back what a failed request spent, and never takes a counter below zero", async () => {
+    const items = [{ bucket: "nutrition_text", period: today, amount: 2, limit: 25 }];
+    expect((await service.rpc("consume_plan_usage", { p_user: u.id, p_items: items })).data).toBe(true);
+    expect(await hits()).toBe(2);
+
+    expect((await service.rpc("refund_plan_usage", { p_user: u.id, p_items: items })).error).toBeNull();
+    expect(await hits()).toBe(0);
+
+    await service.rpc("refund_plan_usage", { p_user: u.id, p_items: items });
+    expect(await hits()).toBe(0);
+  });
+
+  it("refuses a request that would pass the cap, and leaves the counter unchanged", async () => {
+    const cap = [{ bucket: "photo", period: today, amount: 2, limit: 3 }];
+    expect((await service.rpc("consume_plan_usage", { p_user: u.id, p_items: cap })).data).toBe(true);
+    expect((await service.rpc("consume_plan_usage", { p_user: u.id, p_items: cap })).data).toBe(false);
+    const row = await service.from("ai_usage").select("hits").eq("user_id", u.id).eq("bucket", "photo").eq("period_key", today).maybeSingle();
+    expect(row.data?.hits).toBe(2);
+  });
+
+  it("ignores a refund for a bucket that was never spent", async () => {
+    const res = await service.rpc("refund_plan_usage", { p_user: u.id, p_items: [{ bucket: "voice", period: today, amount: 3, limit: 8 }] });
+    expect(res.error).toBeNull();
+    const row = await service.from("ai_usage").select("hits").eq("user_id", u.id).eq("bucket", "voice").maybeSingle();
+    expect(row.data).toBeNull();
+  });
+
+  it("is not callable by a signed-in user, so no one can refund themselves", async () => {
+    const res = await u.client.rpc("refund_plan_usage", { p_user: u.id, p_items: [{ bucket: "nutrition_text", period: today, amount: 5, limit: 25 }] });
+    expect(res.error).not.toBeNull();
+  });
+});
+
+describe.skipIf(!enabled)("local database: admin audit status", () => {
+  beforeAll(() => {
+    service = createClient(URL, SERVICE, options);
+  });
+
+  const row = (status: string) => ({ actor_id: crypto.randomUUID(), actor_email: "admin@example.com", action: "act:load", target_user_id: null, detail: {}, status });
+
+  it("accepts a pending row and lets it be marked completed or failed", async () => {
+    const inserted = await service.from("admin_audit_log").insert(row("pending")).select("id").single();
+    expect(inserted.error).toBeNull();
+    const id = inserted.data!.id as string;
+    expect((await service.from("admin_audit_log").update({ status: "completed", finished_at: new Date().toISOString() }).eq("id", id)).error).toBeNull();
+    expect((await service.from("admin_audit_log").update({ status: "failed", outcome_error: "x" }).eq("id", id)).error).toBeNull();
+  });
+
+  it("refuses any other status", async () => {
+    const res = await service.from("admin_audit_log").insert(row("maybe"));
+    expect(res.error).not.toBeNull();
+  });
+});
+
+describe.skipIf(!enabled)("local database: weight source", () => {
+  let u: Account;
+
+  beforeAll(async () => {
+    service = createClient(URL, SERVICE, options);
+    u = await makeAccount("weight");
+  });
+
+  it("refuses an unknown weight source", async () => {
+    const res = await service.from("daily_logs").upsert({ user_id: u.id, date: today, weight_kg: 80, weight_source: "bogus" });
+    expect(res.error).not.toBeNull();
+  });
+
+  it("a later save that leaves weight_source out keeps the recorded source", async () => {
+    const first = await service.from("daily_logs").upsert({ user_id: u.id, date: today, weight_kg: 80, weight_source: "apple_health" }, { onConflict: "user_id,date" });
+    expect(first.error).toBeNull();
+    const later = await u.client.from("daily_logs").upsert({ user_id: u.id, date: today, steps: 5000 }, { onConflict: "user_id,date" });
+    expect(later.error).toBeNull();
+    const row = await service.from("daily_logs").select("weight_kg, weight_source").eq("user_id", u.id).eq("date", today).single();
+    expect(row.data).toEqual({ weight_kg: 80, weight_source: "apple_health" });
   });
 });

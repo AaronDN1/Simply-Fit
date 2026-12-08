@@ -88,7 +88,7 @@ export default function SettingsPage() {
         const ok = await bridge.requestAuthorization(["steps", "sleep", "weight", "workouts"]);
         if (!ok) throw new Error("Permission wasn't granted. You can change this in your phone's settings.");
         const { days, workouts } = await bridge.read({ start: addDays(todayISO(), -30), end: todayISO() });
-        for (const d of days) await saveDaily(d.date, { ...(d.steps != null ? { steps: d.steps, stepsSource: platform } : {}), ...(d.sleepHours != null ? { sleepHours: d.sleepHours } : {}), ...(d.weightKg != null ? { weightKg: d.weightKg } : {}) });
+        for (const d of days) await saveDaily(d.date, { ...(d.steps != null ? { steps: d.steps, stepsSource: platform } : {}), ...(d.sleepHours != null ? { sleepHours: d.sleepHours } : {}), ...(d.weightKg != null ? { weightKg: d.weightKg } : {}) }, { weightSource: platform });
         for (const w of workouts) await saveCardio({ id: uid(), date: w.date, activity: w.activity, minutes: w.minutes, intensity: w.intensity, source: platform, createdAt: new Date().toISOString() });
         await setSettings({ health: { ...settings.health, [platform === "apple_health" ? "appleHealth" : "healthConnect"]: "connected", lastSyncAt: new Date().toISOString() } });
       },

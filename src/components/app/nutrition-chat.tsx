@@ -21,6 +21,23 @@ interface Msg {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Assistant replies carry the server's signature, which proves the reply is one the server produced. */
+  sig?: string;
+}
+
+/** The meal exactly as the server returned it. Sent back on the next turn; the server rejects any change. */
+interface MealStateSnapshot {
+  items: (EstimateItem & { id: string; grams: number | null })[];
+  meal: Meal | null;
+  mealName: string;
+  sig: string;
+}
+
+interface NutritionReply extends EstimateResult {
+  engine: string;
+  items: (EstimateItem & { id: string; grams: number | null })[];
+  state: MealStateSnapshot | null;
+  replySig?: string;
 }
 
 const SUGGESTIONS = ["2 eggs and a slice of toast for breakfast", "150g white rice and 8 oz chicken breast for lunch", "A banana and a scoop of whey"];
@@ -36,10 +53,11 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
   const [thinking, setThinking] = useState(false);
   const [estimate, setEstimate] = useState<{ items: (EstimateItem & { id: string })[]; meal: Meal; mealName?: string; engine: string } | null>(null);
   const [logged, setLogged] = useState<{ calories: number; meal: Meal } | null>(null);
+  const [mealState, setMealState] = useState<MealStateSnapshot | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingMeal, setSavingMeal] = useState(false);
   const cloud = mode !== "demo";
-  const aiNote = mode === "demo" ? "This browser demo uses the built-in estimator and does not send meals to OpenAI." : AI_NOTICE_COPY;
+  const aiNote = mode === "demo" ? "The browser demo has no AI estimates. Log foods from the food list. Nothing is sent to OpenAI." : AI_NOTICE_COPY;
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -64,8 +82,13 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     setEstimate(null);
     setThinking(true);
     try {
-      const res = await apiPost<EstimateResult & { engine: string }>("/api/ai/nutrition", {
-        messages: next.map(({ role, content }, index) => ({ role, content: index === next.length - 1 ? `${content}${attachmentNote}` : content })),
+      const res = await apiPost<NutritionReply>("/api/ai/nutrition", {
+        messages: next.map(({ role, content, sig }, index) => ({
+          role,
+          content: index === next.length - 1 ? `${content}${attachmentNote}` : content,
+          ...(sig ? { sig } : {}),
+        })),
+        mealState: mealState ?? null,
         attachments: cloud ? currentAttachments : undefined,
         useCloud: cloud,
         context: {
@@ -73,10 +96,11 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
           localTime: new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
         },
       }, 70_000);
-      setMessages((m) => [...m, { id: uid(), role: "assistant", content: res.reply }]);
+      setMessages((m) => [...m, { id: uid(), role: "assistant", content: res.reply, sig: res.replySig }]);
+      if (res.state) setMealState(res.state);
       if (res.status === "ready" && res.items.length) {
         setEstimate({
-          items: res.items.map((item) => ({ ...item, id: uid() })),
+          items: res.items,
           meal: res.meal ?? mealForTime(),
           mealName: res.mealName,
           engine: res.engine,
@@ -114,6 +138,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
       setLogged({ calories: Math.round(total), meal: estimate.meal });
       setEstimate(null);
       setMessages([]);
+      setMealState(null);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't log that", "error");
     } finally {
@@ -150,6 +175,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     setMessages([]);
     setEstimate(null);
     setLogged(null);
+    setMealState(null);
     setInput("");
   }
 
@@ -308,7 +334,7 @@ function EstimateCard({
     >
       <div className="flex items-center justify-between">
         <p className="text-[13px] font-medium text-muted">Review estimate</p>
-        <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-muted">{estimate.engine === "offline" ? "Built-in estimator" : "OpenAI estimate"}</span>
+        <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-muted">AI estimate</span>
       </div>
       <ul className="mt-2 divide-y divide-line">
         {estimate.items.map((it, i) => (

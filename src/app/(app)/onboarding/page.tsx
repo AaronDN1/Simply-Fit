@@ -10,7 +10,6 @@ import { DayScale, DietPicks, Instrument, InstrumentRow, MealRhythm, PaceCards, 
 import { Button } from "@/components/ui/button";
 import { Choices, Field, Input, Segmented, Textarea } from "@/components/ui/field";
 import { useStore } from "@/lib/store";
-import { isAdminEmail } from "@/lib/admin";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
 import { kgToLb, lbToKg } from "@/lib/units";
 import { ageBlockMessage, isEligibleAge } from "@/lib/legal";
@@ -245,7 +244,7 @@ export default function OnboardingPage() {
       <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-5 pt-5">
         <Logo href="#" />
         <span className="flex items-center gap-4">
-          {isAdminEmail(actor?.email) && (
+          {actor?.isAdmin && (
             <Link href="/admin" className="text-[13px] font-medium text-ink">
               Admin
             </Link>

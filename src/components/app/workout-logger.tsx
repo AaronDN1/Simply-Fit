@@ -116,7 +116,7 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
       await updateProfile({
         split: syncRotation({
           ...data.profile.split,
-          source: data.profile.split.source === "recommended" ? "custom" : data.profile.split.source,
+          source: data.profile.split.source === "recommended" || data.profile.split.source === "template" ? "custom" : data.profile.split.source,
           days,
         }),
       });

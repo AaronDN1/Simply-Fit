@@ -10,9 +10,9 @@ import { createSupabaseAdapter } from "./data/supabase";
 import { getSupabaseBrowser } from "./supabase/client";
 import { authMode, getCurrentUser, getSessionUser, type AuthUser } from "./auth";
 import { buildDemoSnapshot } from "./data/seed";
-import { isAdminEmail } from "./admin";
 import { writeImpersonation, type ImpersonationTarget } from "./impersonation";
 import { createAdminActAdapter } from "./data/admin-remote";
+import { dailyWeightPatch, type DeviceWeightSource } from "./weight-source";
 
 type Status = "loading" | "signed_out" | "ready" | "error";
 
@@ -32,7 +32,8 @@ interface StoreValue {
   deleteFood: (id: string) => Promise<void>;
   saveCardio: (e: CardioEntry) => Promise<void>;
   deleteCardio: (id: string) => Promise<void>;
-  saveDaily: (date: string, patch: Partial<Omit<DailyLog, "date">>) => Promise<void>;
+  /** A health-app import passes its platform so it cannot replace a manual weight. Other writes are manual. */
+  saveDaily: (date: string, patch: Partial<Omit<DailyLog, "date">>, opts?: { weightSource?: DeviceWeightSource }) => Promise<void>;
   saveWorkout: (log: WorkoutLog) => Promise<void>;
   deleteWorkout: (id: string) => Promise<void>;
   clearData: () => Promise<void>;
@@ -106,7 +107,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       const viewing = await getCurrentUser();
-      const asSomeoneElse = Boolean(viewing && viewing.id !== session.id && isAdminEmail(session.email));
+      const asSomeoneElse = Boolean(viewing && viewing.id !== session.id && session.isAdmin);
       setUser(viewing);
       setImpersonating(asSomeoneElse);
       const sb = getSupabaseBrowser();
@@ -260,10 +261,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         (a) => a.deleteCardio(id),
         (current, previous) => ({ ...current, cardio: restoreById(current.cardio, previous.cardio, [id]) }),
       ),
-      saveDaily: async (date, patch) => {
+      saveDaily: async (date, patch, opts) => {
         assertHealthAge(dataRef.current.profile);
         const cur = dataRef.current.daily.find((d) => d.date === date) ?? emptyDaily(date);
-        const log = { ...cur, ...patch, date };
+        const log = { ...cur, ...dailyWeightPatch(cur, patch, opts?.weightSource), date };
         await mutate(
           (s) => ({ ...s, daily: s.daily.some((d) => d.date === date) ? s.daily.map((d) => (d.date === date ? log : d)) : [...s.daily, log] }),
           (a) => a.upsertDaily(log),
@@ -297,7 +298,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reload: load,
       beginImpersonation: async (target) => {
         const session = await getSessionUser();
-        if (!session || !isAdminEmail(session.email)) throw new Error("Not allowed.");
+        if (!session || !session.isAdmin) throw new Error("Not allowed.");
         if (session.id === target.id) throw new Error("You're already signed in as this account.");
         writeImpersonation(target);
         try {

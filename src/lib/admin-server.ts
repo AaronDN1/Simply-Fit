@@ -1,9 +1,12 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { isAdminEmail, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "./admin";
+import { type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "./admin";
+import { isAllowlistedAdminEmail, isServerAdmin } from "./admin-allowlist";
 import { getRequestUser, getSupabaseAdmin } from "./supabase/server";
 import { aalFromAccessToken } from "./aal";
+import { auditedAdminAction } from "./admin-audit";
+import { isCrossSiteWrite } from "./origin";
 import { mapBillingAccount, mapConsent, overlayAuthority, type BillingAccountRecord } from "./authority";
 import { saveBillingAccount } from "./billing-store";
 import { disableEmailFailedMessage, RECONCILE_LABEL, reconcileIssues, type ReconcileIssue } from "./billing-safety";
@@ -20,32 +23,16 @@ type AdminClient = NonNullable<ReturnType<typeof getSupabaseAdmin>>;
 type Row = Record<string, unknown>;
 
 export async function requireAdmin(req: Request): Promise<{ admin: AdminClient; user: User } | { error: NextResponse }> {
+  if (isCrossSiteWrite(req)) return { error: NextResponse.json({ error: "Request blocked." }, { status: 403 }) };
   const auth = await getRequestUser(req);
   if (!auth.configured) return { error: NextResponse.json({ error: "Hosted admin needs Supabase." }, { status: 400 }) };
-  if (!auth.user?.email || !isAdminEmail(auth.user.email)) return { error: NextResponse.json({ error: "Not allowed." }, { status: 403 }) };
+  if (!auth.user || !isServerAdmin(auth.user)) return { error: NextResponse.json({ error: "Not allowed." }, { status: 403 }) };
   if (aalFromAccessToken(auth.token) !== "aal2") {
     return { error: NextResponse.json({ error: "Enter the code from your authenticator to use admin.", mfa: true }, { status: 403 }) };
   }
   const admin = getSupabaseAdmin();
   if (!admin) return { error: NextResponse.json({ error: "The server admin key isn't configured." }, { status: 501 }) };
   return { admin, user: auth.user };
-}
-
-export async function writeAdminAudit(
-  admin: SupabaseClient,
-  actor: { id: string; email?: string | null },
-  action: string,
-  targetUserId: string | null,
-  detail: Record<string, unknown>
-) {
-  const { error } = await admin.from("admin_audit_log").insert({
-    actor_id: actor.id,
-    actor_email: actor.email ?? null,
-    action,
-    target_user_id: targetUserId,
-    detail,
-  });
-  if (error) throw new Error("Couldn't record this admin action.");
 }
 
 function asRecord(value: unknown): Row {
@@ -62,6 +49,7 @@ function summary(row: Row, account: BillingAccountRecord | null): AdminUserSumma
   return {
     id: String(row.id),
     email: text(row.email) ?? "",
+    protectedAccount: isAllowlistedAdminEmail(text(row.email)),
     name: text(row.display_name) ?? "",
     createdAt: text(row.created_at),
     onboardedAt: text(row.onboarded_at),
@@ -151,35 +139,68 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
   if (error) throw new Error(error.message);
   if (!data) throw new Error("No account with that id.");
   const row = data as Row;
-  if (patch.disabledAt && isAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
+  if (patch.disabledAt && isAllowlistedAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
   const current = await billingFor(admin, id);
-  if (patch.disabledAt) {
-    const email = text(row.email);
-    if (!email) throw new Error("This account has no email, so it was not disabled.");
-    const outcome = await cancelSubscriptionsForDisable(current);
-    try {
-      await sendDisabledAccountEmail(email);
-    } catch (error) {
-      const unconfigured = error instanceof Error && error.message.startsWith("Email isn't configured");
-      if (unconfigured && outcome === "canceled") {
-        throw new Error("Email isn't configured. The subscription was canceled, but the account was not disabled. Set RESEND_API_KEY and EMAIL_FROM, then try again.");
+  // The pending audit row is written before any side effect (Stripe cancellation, email, ban).
+  await auditedAdminAction(
+    admin,
+    actor,
+    "set_access",
+    id,
+    { plan: patch.plan ?? null, disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null },
+    async () => {
+      if (patch.disabledAt) {
+        const email = text(row.email);
+        if (!email) throw new Error("This account has no email, so it was not disabled.");
+        const outcome = await cancelSubscriptionsForDisable(current);
+        try {
+          await sendDisabledAccountEmail(email);
+        } catch (error) {
+          const unconfigured = error instanceof Error && error.message.startsWith("Email isn't configured");
+          if (unconfigured && outcome === "canceled") {
+            throw new Error("Email isn't configured. The subscription was canceled, but the account was not disabled. Set RESEND_API_KEY and EMAIL_FROM, then try again.");
+          }
+          if (unconfigured) throw error;
+          throw new Error(disableEmailFailedMessage(outcome === "canceled"));
+        }
       }
-      if (unconfigured) throw error;
-      throw new Error(disableEmailFailedMessage(outcome === "canceled"));
+      await saveBillingAccount(admin, id, {
+        plan: patch.plan ?? current?.plan ?? "none",
+        disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
+      });
+      if (patch.disabledAt !== undefined) {
+        const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
+        if (banned.error) throw new Error(banned.error.message);
+      }
     }
-  }
-  await saveBillingAccount(admin, id, {
-    plan: patch.plan ?? current?.plan ?? "none",
-    disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
-  });
-  if (patch.disabledAt !== undefined) {
-    const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
-    if (banned.error) throw new Error(banned.error.message);
-  }
-  await writeAdminAudit(admin, actor, "set_access", id, {
-    plan: patch.plan ?? null,
-    disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null,
-  });
+  );
+}
+
+export interface StripeWebhookIssue {
+  id: string;
+  type: string;
+  status: string;
+  error: string | null;
+  receivedAt: string;
+}
+
+/** Recent webhook events that are still pending or recorded an error (for admin review). */
+export async function listStripeWebhookIssues(admin: SupabaseClient, limit = 30): Promise<StripeWebhookIssue[]> {
+  const capped = Math.min(Math.max(limit, 1), 100);
+  const { data, error } = await admin
+    .from("stripe_events")
+    .select("id, type, status, error, received_at")
+    .or("status.eq.pending,error.not.is.null")
+    .order("received_at", { ascending: false })
+    .limit(capped);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    type: String(row.type),
+    status: String(row.status ?? "completed"),
+    error: row.error == null ? null : String(row.error),
+    receivedAt: String(row.received_at),
+  }));
 }
 
 export async function reconcileHostedBilling(admin: SupabaseClient, offset: number) {
@@ -418,6 +439,8 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
         sleep_hours: l.sleepHours,
         sleep_quality: l.sleepQuality,
         weight_kg: l.weightKg,
+        // An admin's edit is treated as manual, so a later health import cannot replace it.
+        weight_source: l.weightKg == null ? null : "manual",
         readiness: l.readiness,
         updated_at: new Date().toISOString(),
       })

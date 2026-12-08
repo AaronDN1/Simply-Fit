@@ -4,7 +4,7 @@ import { getSupabaseBrowser } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import { uid } from "./utils";
 import { removeLocalSnapshot } from "./data/local";
-import { isAdminEmail } from "./admin";
+import { hasAdminFlag } from "./admin";
 import { preferredOrigin } from "./site-url";
 import { safeInternalPath } from "./redirect";
 import { readImpersonation, writeImpersonation } from "./impersonation";
@@ -15,6 +15,8 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  /** Shows admin screens in the browser only. The server checks again on every admin request. */
+  isAdmin: boolean;
 }
 
 export const authMode: "supabase" | "demo" = isSupabaseConfigured ? "supabase" : "demo";
@@ -74,11 +76,17 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     const { data } = await sb.auth.getSession();
     const u = data.session?.user;
     if (!u) return null;
-    return { id: u.id, email: u.email ?? "", name: (u.user_metadata?.full_name as string) ?? (u.user_metadata?.name as string) ?? "" };
+    return {
+      id: u.id,
+      email: u.email ?? "",
+      name: (u.user_metadata?.full_name as string) ?? (u.user_metadata?.name as string) ?? "",
+      isAdmin: hasAdminFlag(u.app_metadata),
+    };
   }
   const id = storedSessionId();
   const acc = readAccounts().find((a) => a.id === id);
-  return acc ? { id: acc.id, email: acc.email, name: acc.name } : null;
+  // Local demo accounts are never admins. Hosted admin needs Supabase.
+  return acc ? { id: acc.id, email: acc.email, name: acc.name, isAdmin: false } : null;
 }
 
 /** The account the app should load. An allowlisted admin may be viewing someone else. */
@@ -87,11 +95,11 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   if (!session) return null;
   const impersonating = readImpersonation();
   if (!impersonating) return session;
-  if (!isAdminEmail(session.email) || impersonating.id === session.id) {
+  if (!session.isAdmin || impersonating.id === session.id) {
     writeImpersonation(null);
     return session;
   }
-  return { id: impersonating.id, email: impersonating.email, name: impersonating.name };
+  return { id: impersonating.id, email: impersonating.email, name: impersonating.name, isAdmin: false };
 }
 
 export function listDemoAccounts() {
@@ -108,7 +116,6 @@ export function setDemoDisabled(id: string, disabledAt: string | null) {
   const accounts = readAccounts();
   const acc = accounts.find((a) => a.id === id);
   if (!acc) throw new Error("No local account with that id.");
-  if (disabledAt && isAdminEmail(acc.email)) throw new Error("Allowlisted administrators stay active.");
   acc.disabledAt = disabledAt;
   writeAccounts(accounts);
 }

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
 import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, resolveCloudAi } from "@/lib/ai/server";
-import { getRequestUser } from "@/lib/supabase/server";
+import { getRequestUser, loadOwnAiProfile } from "@/lib/supabase/server";
+import { checkSplit, tidyPrescription } from "@/lib/training-policy";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
 import { safeError } from "@/lib/safe-log";
 import { EXERCISES, recommendedSplit, restDay } from "@/lib/workouts";
@@ -11,7 +13,7 @@ const Body = z.object({
   request: z.string().max(800).default(""),
   profile: z.object({
     goal: z.string(),
-    experience: z.string(),
+    experience: z.enum(["new", "intermediate", "advanced"]),
     equipment: z.enum(["full_gym", "home_gym", "home_dumbbells", "bodyweight"]),
     trainingStyle: z.enum(["strength", "hypertrophy", "general", "athletic"]),
     liftingDays: z.number().min(0).max(7),
@@ -127,7 +129,7 @@ function offlineSplit(request: string, p: z.infer<typeof Body>["profile"]): { re
   if (/strength|stronger|powerlift/.test(t)) style = "strength";
   else if (/muscle|hypertrophy|size|bodybuild/.test(t)) style = "hypertrophy";
   else if (/athletic|sport|power/.test(t)) style = "athletic";
-  const split = recommendedSplit({ equipment, trainingStyle: style }, Math.min(6, Math.max(1, days)));
+  const split = recommendedSplit({ equipment, trainingStyle: style, liftingSessionMinutes: p.sessionMinutes }, Math.min(6, Math.max(1, days)));
   const isRotation = /repeat|rotation|rest days? as needed|no schedul|indefinitely/.test(t);
   const rotationDays = split.days.filter((d) => !d.isRest);
   const listed = isRotation && /rest/.test(t) ? [...rotationDays, restDay()] : rotationDays;
@@ -142,12 +144,28 @@ function offlineSplit(request: string, p: z.infer<typeof Body>["profile"]): { re
 }
 
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (auth.configured && !auth.user) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  const { request, profile, currentSplit, attachments, useCloud } = parsed.data;
+  const { request, currentSplit, attachments, useCloud } = parsed.data;
+
+  // Signed-in users: experience, equipment, session length, and training days come from the stored profile.
+  // The browser copy is used only in local demo mode, or when a stored value is missing.
+  const stored = auth.user ? await loadOwnAiProfile(req, auth.user.id) : null;
+  if (auth.user && !stored) return NextResponse.json({ error: "Couldn't read your profile. Please try again." }, { status: 503 });
+  const sent = parsed.data.profile;
+  const profile = {
+    ...sent,
+    experience: stored?.experience ?? sent.experience,
+    equipment: stored?.equipment ?? sent.equipment,
+    sessionMinutes: stored?.liftingSessionMinutes ?? sent.sessionMinutes,
+    liftingDays: stored?.liftingDaysPerWeek ?? sent.liftingDays,
+  };
+  const age = typeof stored?.age === "number" ? stored.age : null;
+  const context = { equipment: profile.equipment, sessionMinutes: profile.sessionMinutes, experience: profile.experience };
 
   const decision = await resolveCloudAi({
     req,
@@ -161,9 +179,11 @@ export async function POST(req: Request) {
   if (decision.mode !== "cloud") {
     if (decision.mode === "error") return cloudError(decision);
     const fallback = offlineSplit(request, profile);
+    const split = tidyPrescription(fallback.split);
     return NextResponse.json({
-      ...fallback,
+      split,
       reply: [fallback.reply, decision.note].filter(Boolean).join(" "),
+      warnings: checkSplit(split, context),
       engine: "offline",
     });
   }
@@ -175,7 +195,7 @@ export async function POST(req: Request) {
     const prepared = await prepareAiAttachments(openai, attachments, "high");
     const library = EXERCISES.map((e) => e.name).join(", ");
     const requestContent = [
-      { type: "text", text: `Profile: goal ${profile.goal}, experience ${profile.experience}, equipment ${profile.equipment}, style ${profile.trainingStyle}, currently ${profile.liftingDays} days/week, ~${profile.sessionMinutes} min sessions.
+      { type: "text", text: `Profile: ${age !== null ? `age ${age}, ` : ""}goal ${profile.goal}, experience ${profile.experience}, equipment ${profile.equipment}, style ${profile.trainingStyle}, currently ${profile.liftingDays} days/week, ~${profile.sessionMinutes} min sessions.
 ${currentSplit ? `Current split:\n${currentSplit}\n` : ""}Request: ${request}${prepared.transcripts.length ? `\nVoice note transcript: ${prepared.transcripts.join(" ")}` : ""}` },
       ...prepared.images,
     ];
@@ -229,8 +249,9 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
             }),
       })),
     };
-    if (result.rotation) split.rotation = { startDate: new Date().toISOString().slice(0, 10), days: split.days };
-    return NextResponse.json({ reply: result.reply, split, engine: "openai" });
+    const tidy = tidyPrescription(split);
+    if (result.rotation) tidy.rotation = { startDate: new Date().toISOString().slice(0, 10), days: tidy.days };
+    return NextResponse.json({ reply: result.reply, split: tidy, warnings: checkSplit(tidy, context), engine: "openai" });
   } catch (e) {
     safeError("coach", e);
     return NextResponse.json({ error: aiFailureMessage(e, "plan") }, { status: 502 });

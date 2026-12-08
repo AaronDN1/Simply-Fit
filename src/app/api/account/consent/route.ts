@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { currentRequiredDocs, readAcceptedLegal, recordConsent } from "@/lib/billing-store";
 import { legalStatus, PENDING_LEGAL_COOKIE, readPendingLegal, REQUIRED_LEGAL } from "@/lib/legal";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
@@ -31,6 +32,7 @@ function parseCookieJson(raw: string | null) {
  *   When it doesn't, we answer { accepted: false } and the app shows the agreement screen. Nothing is recorded.
  */
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Agreements are saved with the hosted account." }, { status: 400 });
   if (!auth.user) return NextResponse.json({ error: "Sign in again to accept the terms." }, { status: 401 });

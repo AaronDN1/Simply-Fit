@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { billingFailure, createCheckout, createPlanPortal, currentStripeLivemode, findOrCreateCustomer, getStripe, hasLiveSubscription, publicOrigin, assertOwnedCustomer } from "@/lib/stripe-server";
@@ -19,6 +20,7 @@ function withFlag(path: string, flag: string) {
 }
 
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Subscriptions are available on the hosted app." }, { status: 400 });
   const stripe = getStripe();

@@ -30,6 +30,14 @@ export function getSupabaseAdmin() {
   return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+const EXPERIENCE_VALUES = ["new", "intermediate", "advanced"] as const;
+const EQUIPMENT_VALUES = ["full_gym", "home_gym", "home_dumbbells", "bodyweight"] as const;
+
+/** Returns the stored value only if it is one of the allowed options, otherwise null. */
+function pick<T extends string>(value: unknown, options: readonly T[]): T | null {
+  return options.find((option) => option === value) ?? null;
+}
+
 /** Profile fields the AI routes use. Cloud AI is part of the product, so there is no per-account switch. */
 export async function loadOwnAiProfile(req: Request, userId: string) {
   const header = req.headers.get("authorization");
@@ -43,12 +51,26 @@ export async function loadOwnAiProfile(req: Request, userId: string) {
   if (!supabase) return null;
   const { data, error } = await supabase.from("profiles").select("intake, onboarded_at").eq("id", userId).maybeSingle();
   if (error || !data) return null;
-  const intake = (data.intake ?? {}) as { dietaryPreferences?: unknown; allergies?: unknown; age?: unknown };
+  const intake = (data.intake ?? {}) as {
+    dietaryPreferences?: unknown;
+    allergies?: unknown;
+    age?: unknown;
+    experience?: unknown;
+    equipment?: unknown;
+    liftingSessionMinutes?: unknown;
+    liftingDaysPerWeek?: unknown;
+  };
+  const inRange = (value: unknown, lo: number, hi: number) => (typeof value === "number" && Number.isFinite(value) && value >= lo && value <= hi ? value : null);
   return {
     dietaryPreferences: Array.isArray(intake.dietaryPreferences) ? intake.dietaryPreferences.filter((item): item is string => typeof item === "string") : [],
     allergies: typeof intake.allergies === "string" ? intake.allergies : "",
     age: intake.age,
     onboardedAt: typeof data.onboarded_at === "string" ? data.onboarded_at : null,
+    // Training facts the coach checks against. The server reads them so the browser cannot change them.
+    experience: pick(intake.experience, EXPERIENCE_VALUES),
+    equipment: pick(intake.equipment, EQUIPMENT_VALUES),
+    liftingSessionMinutes: inRange(intake.liftingSessionMinutes, 15, 180),
+    liftingDaysPerWeek: inRange(intake.liftingDaysPerWeek, 0, 7),
   };
 }
 

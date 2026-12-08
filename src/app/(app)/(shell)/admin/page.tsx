@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Shield } from "lucide-react";
-import { isAdminEmail, type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "@/lib/admin";
-import { loadAdminDetail, loadAdminDirectory, loadBillingReconcile, updateAdminAccess } from "@/lib/admin-client";
+import { type AdminDirectory, type AdminUserDetail, type AdminUserSummary } from "@/lib/admin";
+import { loadAdminDetail, loadAdminDirectory, loadBillingReconcile, loadStripeWebhookIssues, updateAdminAccess } from "@/lib/admin-client";
 import { useStore } from "@/lib/store";
 import { GOAL_LABEL } from "@/lib/plan";
 import type { Goal } from "@/lib/types";
@@ -35,7 +35,7 @@ export default function AdminPage() {
   const { actor, mode, status, beginImpersonation } = useStore();
   const router = useRouter();
   const toast = useToast();
-  const allowed = isAdminEmail(actor?.email);
+  const allowed = Boolean(actor?.isAdmin);
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [directory, setDirectory] = useState<AdminDirectory>(EMPTY);
@@ -49,6 +49,8 @@ export default function AdminPage() {
   const [checkingBilling, setCheckingBilling] = useState(false);
   const [billingRows, setBillingRows] = useState<{ userId: string; email: string | null; issues: string[] }[]>([]);
   const [billingNote, setBillingNote] = useState<string | null>(null);
+  const [webhookRows, setWebhookRows] = useState<{ id: string; type: string; status: string; error: string | null; receivedAt: string }[]>([]);
+  const [loadingWebhooks, setLoadingWebhooks] = useState(false);
   const hosted = mode === "supabase";
   const [assurance, setAssurance] = useState<"checking" | "required" | "ready">(hosted ? "checking" : "ready");
 
@@ -152,6 +154,18 @@ export default function AdminPage() {
     }
   }
 
+  async function loadWebhooks() {
+    setLoadingWebhooks(true);
+    try {
+      const report = await loadStripeWebhookIssues(25);
+      setWebhookRows(report.rows);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't load webhook events.", "error");
+    } finally {
+      setLoadingWebhooks(false);
+    }
+  }
+
   async function checkBilling() {
     setCheckingBilling(true);
     try {
@@ -198,16 +212,31 @@ export default function AdminPage() {
       )}
 
       {hosted && (
-        <div className="mb-4">
-          <Button variant="secondary" size="sm" onClick={checkBilling} loading={checkingBilling}>
-            Check Stripe billing
-          </Button>
-          {billingNote && <p className="mt-2 text-[13px] leading-relaxed text-muted">{billingNote}</p>}
+        <div className="mb-4 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={checkBilling} loading={checkingBilling}>
+              Check Stripe billing
+            </Button>
+            <Button variant="secondary" size="sm" onClick={loadWebhooks} loading={loadingWebhooks}>
+              Show webhook issues
+            </Button>
+          </div>
+          {billingNote && <p className="text-[13px] leading-relaxed text-muted">{billingNote}</p>}
           {billingRows.length > 0 && (
-            <ul className="mt-2 space-y-1 text-[13px] leading-relaxed text-clay">
+            <ul className="space-y-1 text-[13px] leading-relaxed text-clay">
               {billingRows.map((row) => (
                 <li key={row.userId}>
                   {row.email || row.userId}: {row.issues.join("; ")}
+                </li>
+              ))}
+            </ul>
+          )}
+          {webhookRows.length > 0 && (
+            <ul className="space-y-1 text-[13px] leading-relaxed text-clay">
+              {webhookRows.map((row) => (
+                <li key={row.id}>
+                  {when(row.receivedAt)} · {row.type} · {row.status}
+                  {row.error ? ` — ${row.error}` : ""}
                 </li>
               ))}
             </ul>
@@ -234,7 +263,7 @@ export default function AdminPage() {
         <ul className="divide-y divide-line">
           {directory.users.map((user) => {
             const mine = user.id === selfId;
-            const locked = isAdminEmail(user.email);
+            const locked = user.protectedAccount;
             return (
               <li key={user.id} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
                 <button type="button" onClick={() => openUser(user)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
@@ -282,7 +311,7 @@ export default function AdminPage() {
           <AccountSheet
             user={selected}
             mine={selected.id === selfId}
-            adminLocked={isAdminEmail(selected.email)}
+            adminLocked={selected.protectedAccount}
             confirmDisable={confirmDisable}
             hosted={hosted}
             busy={busy}

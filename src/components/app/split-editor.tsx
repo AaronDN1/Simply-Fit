@@ -37,7 +37,7 @@ export function SplitEditor() {
   }, [saved]);
   const dirty = JSON.stringify(split) !== JSON.stringify(saved);
 
-  const setDay = (i: number, patch: Partial<WorkoutDay>) => setSplit((s) => ({ ...s, source: s.source === "recommended" ? "custom" : s.source, days: s.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) }));
+  const setDay = (i: number, patch: Partial<WorkoutDay>) => setSplit((s) => ({ ...s, source: s.source === "recommended" || s.source === "template" ? "custom" : s.source, days: s.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) }));
   const setEx = (i: number, exId: string, patch: Partial<PlannedExercise>) => setDay(i, { exercises: split.days[i].exercises.map((e) => (e.id === exId ? { ...e, ...patch } : e)) });
   const move = (i: number, idx: number, dir: -1 | 1) => {
     const list = [...split.days[i].exercises];
@@ -68,7 +68,9 @@ export function SplitEditor() {
         <div>
           <p className="flex items-center gap-2 text-[17px] font-semibold tracking-tight">
             {split.name}
-            <Badge tone={split.source === "ai" ? "sky" : split.source === "custom" ? "honey" : "accent"}>{split.source === "ai" ? "AI-built" : split.source === "custom" ? "Custom" : "Recommended"}</Badge>
+            <Badge tone={split.source === "ai" ? "sky" : split.source === "custom" ? "honey" : split.source === "template" ? "neutral" : "accent"}>
+              {split.source === "ai" ? "AI-built" : split.source === "custom" ? "Custom" : split.source === "template" ? "Template" : "Recommended"}
+            </Badge>
           </p>
           <p className="text-[13px] text-muted">
             {split.rotation ? rotationSummary(split) : `${trainingDays} training days · ${7 - trainingDays} rest`}
@@ -267,7 +269,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [result, setResult] = useState<{ reply: string; split: Split; engine: string } | null>(null);
+  const [result, setResult] = useState<{ reply: string; split: Split; engine: string; warnings?: string[] } | null>(null);
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
   const intake = data.profile.intake!;
   const cloud = mode !== "demo";
@@ -288,7 +290,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
         .slice(-6)
         .map((m) => `${m.role === "user" ? "User" : "Coach"}: ${m.content}`)
         .join("\n");
-      const res = await apiPost<{ reply: string; split: Split; engine: string }>("/api/ai/coach", {
+      const res = await apiPost<{ reply: string; split: Split; engine: string; warnings?: string[] }>("/api/ai/coach", {
         request: conversation.slice(-780),
         profile: {
           goal: intake.goal,
@@ -366,6 +368,17 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
             ))}
           </ul>
           {result.engine === "offline" && <p className="mt-2 text-[12px] text-muted">Built with the planner on this device. Add an OpenAI key when you want fully custom revisions.</p>}
+          {result.warnings && result.warnings.length > 0 && (
+            <div className="mt-3 rounded-2xl bg-honey-soft px-4 py-3">
+              <p className="text-[12px] font-medium text-honey">Check these before you use the plan</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed text-ink-soft">
+                {result.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11.5px] text-muted">These are notes, not blocks. You can still use the plan as written.</p>
+            </div>
+          )}
           <div className="mt-4 flex gap-2">
             <Button variant="secondary" onClick={() => setText("Help me dig deeper into today's exercises")}>
               Dig deeper

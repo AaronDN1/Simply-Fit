@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
 import { readBillingAccount, saveBillingAccount } from "@/lib/billing-store";
 import { getStripe } from "@/lib/stripe-server";
@@ -10,6 +11,7 @@ const Body = z.object({ plan: z.literal("free") });
 
 /** Lets a signed-in person choose Free. It cannot grant a paid or complimentary plan. */
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Plan choice is saved with the hosted account." }, { status: 400 });
   if (!auth.user) return NextResponse.json({ error: "Sign in again." }, { status: 401 });

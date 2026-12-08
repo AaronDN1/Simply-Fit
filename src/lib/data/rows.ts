@@ -34,6 +34,7 @@ export const toDaily = (r: Row): DailyLog => ({
   sleepHours: r.sleep_hours == null ? null : Number(r.sleep_hours),
   sleepQuality: r.sleep_quality == null ? null : (Number(r.sleep_quality) as DailyLog["sleepQuality"]),
   weightKg: r.weight_kg == null ? null : Number(r.weight_kg),
+  weightSource: (r.weight_source as DailyLog["weightSource"]) ?? null,
   readiness: (r.readiness as DailyLog["readiness"]) ?? null,
 });
 

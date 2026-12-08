@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { accountDeletionPlan, cancelFailedMessage } from "@/lib/account-delete";
 import { readBillingAccount } from "@/lib/billing-store";
 import { assertOwnedCustomer, cancelAllSubscriptions, currentStripeLivemode, getStripe } from "@/lib/stripe-server";
@@ -8,6 +9,7 @@ export const runtime = "nodejs";
 
 /** Cancels live Stripe subscriptions, then deletes the auth user. A failed cancel keeps the account. */
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Not available in local demo mode." }, { status: 400 });
   if (!auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -157,7 +157,29 @@ export function restDay(): WorkoutDay {
   return { id: uid(), name: "Rest", focus: "Recover. An easy walk counts.", isRest: true, exercises: [] };
 }
 
-export function buildDay(key: keyof typeof TEMPLATES, equipment: EquipmentAccess, style: TrainingStyle): WorkoutDay {
+/** Working time per set, used to estimate how long a session takes. Shared with the training checks. */
+export const SET_WORK_SECONDS = 40;
+
+/** Estimated minutes for a list of planned exercises: each set takes its working time plus its rest. */
+export function exercisesMinutes(exercises: Pick<PlannedExercise, "sets" | "restSec">[]) {
+  return exercises.reduce((sum, ex) => sum + (ex.sets * (SET_WORK_SECONDS + ex.restSec)) / 60, 0);
+}
+
+/**
+ * Trims a day to fit the requested session length. Accessories are dropped first (last one first), then compounds,
+ * but a day always keeps at least two exercises. If it still runs long, the training checks show a warning.
+ */
+export function fitToSession(day: WorkoutDay, sessionMinutes?: number): WorkoutDay {
+  if (!sessionMinutes || day.isRest) return day;
+  const exercises = [...day.exercises];
+  while (exercisesMinutes(exercises) > sessionMinutes && exercises.length > 2) {
+    const accessory = exercises.map((e) => !EXERCISE_BY_ID[e.exerciseId]?.compound).lastIndexOf(true);
+    exercises.splice(accessory >= 0 ? accessory : exercises.length - 1, 1);
+  }
+  return { ...day, exercises };
+}
+
+export function buildDay(key: keyof typeof TEMPLATES, equipment: EquipmentAccess, style: TrainingStyle, sessionMinutes?: number): WorkoutDay {
   const t = TEMPLATES[key];
   const tools = TOOLS_FOR[equipment];
   const used: string[] = [];
@@ -168,10 +190,11 @@ export function buildDay(key: keyof typeof TEMPLATES, equipment: EquipmentAccess
     used.push(ex.id);
     exercises.push(plannedFrom(ex, style));
   }
-  return { id: uid(), name: t.name, focus: t.focus, isRest: false, exercises };
+  return fitToSession({ id: uid(), name: t.name, focus: t.focus, isRest: false, exercises }, sessionMinutes);
 }
 
-export function recommendedSplit(intake: Pick<Intake, "equipment" | "trainingStyle">, days: number): Split {
+/** `liftingSessionMinutes` is optional; when present, every training day is trimmed to fit it. */
+export function recommendedSplit(intake: Pick<Intake, "equipment" | "trainingStyle"> & { liftingSessionMinutes?: number }, days: number): Split {
   const layout = LAYOUTS[Math.min(7, Math.max(1, days))] ?? LAYOUTS[3];
   const name =
     days <= 3 ? `${days}-day full body` : days === 4 ? "Upper / lower" : days === 5 ? "Upper / lower + PPL" : days === 6 ? "Push / pull / legs" : "Daily rotation";
@@ -179,7 +202,7 @@ export function recommendedSplit(intake: Pick<Intake, "equipment" | "trainingSty
     id: uid(),
     name,
     source: "recommended",
-    days: layout.map((k) => (k ? buildDay(k, intake.equipment, intake.trainingStyle) : restDay())),
+    days: layout.map((k) => (k ? buildDay(k, intake.equipment, intake.trainingStyle, intake.liftingSessionMinutes) : restDay())),
   };
 }
 
@@ -189,14 +212,14 @@ export const BASIC_TEMPLATES = [
   { id: "push_pull_legs", label: "Push / pull / legs", description: "6 days · frequent" },
 ] as const;
 
-export function templateSplit(intake: Pick<Intake, "equipment" | "trainingStyle">, template: (typeof BASIC_TEMPLATES)[number]["id"]): Split {
+export function templateSplit(intake: Pick<Intake, "equipment" | "trainingStyle"> & { liftingSessionMinutes?: number }, template: (typeof BASIC_TEMPLATES)[number]["id"]): Split {
   const layout = template === "full_body" ? LAYOUTS[3] : template === "upper_lower" ? LAYOUTS[4] : LAYOUTS[6];
   const name = template === "full_body" ? "Full body" : template === "upper_lower" ? "Upper / lower" : "Push / pull / legs";
   return {
     id: uid(),
     name,
-    source: "custom",
-    days: layout.map((k) => (k ? buildDay(k, intake.equipment, intake.trainingStyle) : restDay())),
+    source: "template",
+    days: layout.map((k) => (k ? buildDay(k, intake.equipment, intake.trainingStyle, intake.liftingSessionMinutes) : restDay())),
   };
 }
 

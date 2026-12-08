@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { assertOwnedCustomer, billingFailure, createPortal, currentStripeLivemode, getStripe, publicOrigin } from "@/lib/stripe-server";
 import { readBillingAccount, saveBillingAccount } from "@/lib/billing-store";
@@ -7,6 +8,7 @@ import type { BillingAccountRecord } from "@/lib/authority";
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Subscriptions are available on the hosted app." }, { status: 400 });
   if (!auth.user) return NextResponse.json({ error: "Sign in to manage a subscription." }, { status: 401 });

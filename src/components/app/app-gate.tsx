@@ -11,7 +11,7 @@ import { LegalAcceptFields, SupportEmail } from "@/components/legal/document";
 import { ImpersonationBar } from "@/components/app/impersonation-bar";
 import { legalFromSettings, legalStatus, REQUIRED_LEGAL, type RequiredLegal } from "@/lib/legal";
 import { fetchRequiredLegal } from "@/lib/legal-client";
-import { isAdminEmail, readAccess } from "@/lib/admin";
+import { readAccess } from "@/lib/admin";
 import { consumeAdminReturn } from "@/lib/impersonation";
 import { accessToken, authMode, signOut } from "@/lib/auth";
 
@@ -23,7 +23,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   const onboarded = Boolean(data.profile.onboardedAt && data.profile.plan);
   const onOnboarding = path.startsWith("/onboarding");
   const adminRoute = path.startsWith("/admin");
-  const actorIsAdmin = isAdminEmail(actor?.email);
+  const actorIsAdmin = Boolean(actor?.isAdmin);
   const disabled = Boolean(readAccess(data.profile.settings).disabledAt);
   // The server says what is required. Until it answers we show the splash, never the agreement screen.
   const [required, setRequired] = useState<RequiredLegal | null>(null);

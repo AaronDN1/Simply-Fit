@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isCrossSiteWrite } from "@/lib/origin";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getRequestUser } from "@/lib/supabase/server";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase/config";
+import { importMayReplaceWeight } from "@/lib/weight-source";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Body = z.object({
@@ -44,6 +46,7 @@ function stableId(...parts: string[]) {
  * Auth: `Authorization: Bearer <supabase access token>`. Writes go through RLS as the user.
  */
 export async function POST(req: Request) {
+  if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Health sync requires Supabase to be configured." }, { status: 501 });
   if (!auth.user || !auth.token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -58,12 +61,24 @@ export async function POST(req: Request) {
     global: { headers: { Authorization: `Bearer ${auth.token}` } },
   });
 
+  // A weight entered by hand (or saved before sources were tracked) is never replaced by an import.
+  // Read first, then write. A manual edit saved in the instant between the two could still be replaced.
+  const weighedDates = days.filter((d) => d.weightKg != null).map((d) => d.date);
+  const keepWeight = new Set<string>();
+  if (weighedDates.length) {
+    const existing = await supabase.from("daily_logs").select("date, weight_kg, weight_source").in("date", weighedDates);
+    if (existing.error) return NextResponse.json({ error: existing.error.message }, { status: 500 });
+    for (const row of (existing.data ?? []) as { date: string; weight_kg: number | null; weight_source: string | null }[]) {
+      if (!importMayReplaceWeight({ weightKg: row.weight_kg, weightSource: row.weight_source })) keepWeight.add(row.date);
+    }
+  }
+
   const dailyRows = days.map((d) => ({
     user_id: uid,
     date: d.date,
     ...(d.steps != null ? { steps: d.steps, steps_source: platform } : {}),
     ...(d.sleepHours != null ? { sleep_hours: Math.round(d.sleepHours * 100) / 100 } : {}),
-    ...(d.weightKg != null ? { weight_kg: Math.round(d.weightKg * 100) / 100 } : {}),
+    ...(d.weightKg != null && !keepWeight.has(d.date) ? { weight_kg: Math.round(d.weightKg * 100) / 100, weight_source: platform } : {}),
     updated_at: new Date().toISOString(),
   }));
   if (dailyRows.length) {

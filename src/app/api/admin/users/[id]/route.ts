@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { hostedUserDetail, requireAdmin, setHostedAccess, writeAdminAudit } from "@/lib/admin-server";
+import { hostedUserDetail, requireAdmin, setHostedAccess } from "@/lib/admin-server";
+import { auditedAdminAction } from "@/lib/admin-audit";
 import type { AccountAccess } from "@/lib/types";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -7,9 +8,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if ("error" in gate) return gate.error;
   const { id } = await params;
   try {
-    const user = await hostedUserDetail(gate.admin, id);
+    const user = await auditedAdminAction(gate.admin, gate.user, "view_user", id, {}, () => hostedUserDetail(gate.admin, id));
     if (!user) return NextResponse.json({ error: "No account with that id." }, { status: 404 });
-    await writeAdminAudit(gate.admin, gate.user, "view_user", id, {});
     return NextResponse.json(user);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Couldn't load that account." }, { status: 500 });

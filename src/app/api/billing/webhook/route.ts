@@ -45,7 +45,8 @@ export async function POST(req: Request) {
 
   const mode = currentStripeLivemode();
   if (mode == null || event.livemode !== mode) {
-    return NextResponse.json({ error: "Webhook mode doesn't match the Stripe key." }, { status: 500 });
+    // The other Stripe mode's events are valid for Stripe but not for this deployment. Acknowledge them so Stripe does not retry for days.
+    return NextResponse.json({ received: true, ignored: true });
   }
 
   const admin = getSupabaseAdmin();

@@ -3,6 +3,8 @@ import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { readBillingAccount, rememberCustomer as rememberBillingCustomer, saveBillingAccount } from "@/lib/billing-store";
 import { PAID_PRICE_CENTS, PLAN_LOOKUP, UNLIMITED_PRICE_CENTS, type PaidPlan } from "@/lib/billing";
+import { runBillingCustomerWork } from "@/lib/billing-customer-queue";
+import { catalogPriceMatches, StripeCatalogError, type CatalogSpec } from "@/lib/stripe-catalog";
 import { subscriptionIdsToCancel } from "@/lib/account-delete";
 import { duplicateLiveSubscriptionIds, stripeLivemodeFromKey, subscriptionToKeep } from "@/lib/billing-safety";
 import { stripeCustomerAttachable } from "@/lib/plan-limits";
@@ -87,24 +89,49 @@ function liveSubscription(subscription: { status: string }) {
   return subscription.status === "active" || subscription.status === "trialing" || subscription.status === "past_due";
 }
 
-async function ensurePrice(client: Stripe, lookupKey: string, name: string, unitAmount: number) {
-  const existing = await client.prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 });
+async function ensurePrice(client: Stripe, spec: CatalogSpec) {
+  const existing = await client.prices.list({ lookup_keys: [spec.lookupKey], active: true, limit: 1 });
   const found = existing.data[0];
-  if (found?.product && typeof found.product === "string") return { priceId: found.id, productId: found.product };
-  const product = await client.products.create({ name });
+  if (found?.product && typeof found.product === "string") {
+    if (!catalogPriceMatches(found, spec)) {
+      throw new StripeCatalogError(
+        `Stripe price "${spec.lookupKey}" exists but is not $${spec.unitAmount / 100}/month USD. Fix it in the Dashboard or create the correct price before checkout.`,
+      );
+    }
+    return { priceId: found.id, productId: found.product };
+  }
+  const live = currentStripeLivemode();
+  if (live) {
+    throw new StripeCatalogError(
+      `Live mode needs an existing Stripe price with lookup key "${spec.lookupKey}" at $${spec.unitAmount / 100}/month USD. Create it in the Dashboard first; live checkout will not create products automatically.`,
+    );
+  }
+  const product = await client.products.create({ name: spec.name });
   const price = await client.prices.create({
     product: product.id,
-    unit_amount: unitAmount,
-    currency: "usd",
-    recurring: { interval: "month" },
-    lookup_key: lookupKey,
+    unit_amount: spec.unitAmount,
+    currency: spec.currency,
+    recurring: { interval: spec.interval },
+    lookup_key: spec.lookupKey,
   });
   return { priceId: price.id, productId: product.id };
 }
 
 export async function ensureCatalog(client: Stripe) {
-  const paid = await ensurePrice(client, PLAN_LOOKUP.paid, "Simply Fit Paid", PAID_PRICE_CENTS);
-  const unlimited = await ensurePrice(client, PLAN_LOOKUP.unlimited, "Simply Fit Unlimited", UNLIMITED_PRICE_CENTS);
+  const paid = await ensurePrice(client, {
+    lookupKey: PLAN_LOOKUP.paid,
+    name: "Simply Fit Paid",
+    unitAmount: PAID_PRICE_CENTS,
+    currency: "usd",
+    interval: "month",
+  });
+  const unlimited = await ensurePrice(client, {
+    lookupKey: PLAN_LOOKUP.unlimited,
+    name: "Simply Fit Unlimited",
+    unitAmount: UNLIMITED_PRICE_CENTS,
+    currency: "usd",
+    interval: "month",
+  });
   return { paid, unlimited };
 }
 
@@ -355,6 +382,14 @@ export async function claimCustomerForUser(userId: string, email: string) {
 }
 
 export async function syncCustomerSubscription(
+  customerId: string,
+  patch: Partial<BillingState> = {},
+  eventLivemode?: boolean,
+): Promise<"updated" | "unmatched"> {
+  return runBillingCustomerWork(customerId, () => syncCustomerSubscriptionInner(customerId, patch, eventLivemode));
+}
+
+async function syncCustomerSubscriptionInner(
   customerId: string,
   patch: Partial<BillingState> = {},
   eventLivemode?: boolean,

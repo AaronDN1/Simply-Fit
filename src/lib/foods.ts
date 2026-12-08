@@ -74,10 +74,6 @@ export const FOODS: FoodItem[] = [
   { id: "orange_juice", name: "Orange juice", aliases: ["orange juice", "oj", "juice"], per100: [45, 0.7, 10.4, 0.2], units: { cup: 248 }, category: "drink" },
 ];
 
-const SORTED_ALIASES = FOODS.flatMap((f) => f.aliases.map((a) => ({ alias: a, food: f }))).sort(
-  (a, b) => b.alias.length - a.alias.length
-);
-
 export function searchFoods(q: string, limit = 8) {
   const s = q.trim().toLowerCase();
   if (!s) return FOODS.slice(0, limit);
@@ -94,10 +90,6 @@ export function macrosFor(food: FoodItem, grams: number, state: "cooked" | "raw"
     fatG: Math.round(m[3] * k * 10) / 10,
   };
 }
-
-/* ------------------------------------------------------------------ */
-/* Offline natural-language estimator                                  */
-/* ------------------------------------------------------------------ */
 
 export interface EstimateItem {
   name: string;
@@ -116,126 +108,6 @@ export interface EstimateResult {
   meal: "breakfast" | "lunch" | "dinner" | "snack" | null;
 }
 
-const WORD_NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5, "a half": 0.5, couple: 2, "a couple": 2 };
-
-const UNIT_RE =
-  "(g|grams?|gr|kg|oz|ounces?|lbs?|pounds?|cups?|tbsps?|tablespoons?|tsps?|teaspoons?|slices?|scoops?|pieces?|servings?|ml|large|medium|small|whole)";
-const NUM_QTY_RE = new RegExp(`\\b(\\d+\\/\\d+|\\d+(?:\\.\\d+)?)\\s*(?:${UNIT_RE}\\b)?`, "i");
-const WORD_QTY_RE = new RegExp(`\\b(a couple|a half|half|an?|one|two|three|four|five|six|couple)\\s+(?:${UNIT_RE}\\b)?`, "i");
-
-function matchQty(text: string) {
-  return text.match(NUM_QTY_RE) ?? text.match(WORD_QTY_RE);
-}
-
-type UnitKey = "g" | "unit" | "cup" | "tbsp" | "tsp" | "slice" | "scoop" | "serving" | "ml";
-
-function normalizeUnit(u?: string): { key: UnitKey; factor: number } | null {
-  if (!u) return null;
-  const s = u.toLowerCase();
-  if (/^(g|grams?|gr)$/.test(s)) return { key: "g", factor: 1 };
-  if (s === "kg") return { key: "g", factor: 1000 };
-  if (/^(oz|ounces?)$/.test(s)) return { key: "g", factor: 28.3495 };
-  if (/^(lbs?|pounds?)$/.test(s)) return { key: "g", factor: 453.592 };
-  if (s === "ml") return { key: "ml", factor: 1 };
-  if (/^cups?$/.test(s)) return { key: "cup", factor: 1 };
-  if (/^(tbsps?|tablespoons?)$/.test(s)) return { key: "tbsp", factor: 1 };
-  if (/^(tsps?|teaspoons?)$/.test(s)) return { key: "tsp", factor: 1 };
-  if (/^slices?$/.test(s)) return { key: "slice", factor: 1 };
-  if (/^scoops?$/.test(s)) return { key: "scoop", factor: 1 };
-  if (/^servings?$/.test(s)) return { key: "serving", factor: 1 };
-  if (/^(pieces?|large|medium|small|whole)$/.test(s)) return { key: "unit", factor: s === "large" ? 1.15 : s === "small" ? 0.8 : 1 };
-  return null;
-}
-
-function parseNumber(s: string) {
-  const t = s.toLowerCase();
-  if (t in WORD_NUM) return WORD_NUM[t];
-  if (t.includes("/")) {
-    const [a, b] = t.split("/").map(Number);
-    return b ? a / b : NaN;
-  }
-  return Number(t);
-}
-
-interface ParsedChunk {
-  food: FoodItem | null;
-  raw: string;
-  grams: number | null;
-  qtyLabel: string;
-  weighed: boolean;
-  state: "cooked" | "raw" | null;
-}
-
-function findFood(text: string) {
-  const t = ` ${text.toLowerCase()} `;
-  for (const { alias, food } of SORTED_ALIASES) {
-    const re = new RegExp(`[^a-z]${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^a-z]`);
-    if (re.test(t)) return food;
-  }
-  return null;
-}
-
-function detectState(text: string): "cooked" | "raw" | null {
-  const t = text.toLowerCase();
-  if (/\b(uncooked|raw|dry|dried)\b/.test(t)) return "raw";
-  if (/\b(cooked|grilled|baked|roasted|boiled|steamed|fried|seared|air[- ]?fried|after cooking)\b/.test(t)) return "cooked";
-  return null;
-}
-
-function quantityFor(food: FoodItem | null, chunk: string) {
-  const m = matchQty(chunk);
-  let grams: number | null = null;
-  let qtyLabel = "";
-  let weighed = false;
-  if (m) {
-    const n = parseNumber(m[1]);
-    const unit = normalizeUnit(m[2]);
-    const num = Number.isInteger(n) ? String(n) : n === 0.5 ? "½" : String(Math.round(n * 100) / 100);
-    if (!Number.isNaN(n) && n > 0) {
-      if (unit?.key === "g") {
-        grams = n * unit.factor;
-        weighed = true;
-        qtyLabel = `${num} ${m[2]}`;
-      } else if (unit?.key === "ml") {
-        grams = n;
-        qtyLabel = `${num} ml`;
-      } else if (food) {
-        const key = unit ? unit.key : food.countUnit ?? "unit";
-        const per = food.units[key as keyof FoodItem["units"]] ?? food.units.unit ?? food.units.serving;
-        if (per) {
-          grams = n * per * (unit?.factor ?? 1);
-          const unitWord = unit ? m[2].toLowerCase() : key === "unit" ? "" : key;
-          const plural = n > 1 && ["slice", "scoop", "serving", "cup"].includes(unitWord) ? "s" : "";
-          qtyLabel = `${num}${unitWord ? ` ${unitWord}${plural}` : ""}`;
-        }
-      }
-    }
-  }
-  return { grams, qtyLabel, weighed };
-}
-
-function parseChunk(chunk: string): ParsedChunk {
-  const food = findFood(chunk);
-  return { food, raw: chunk.trim(), ...quantityFor(food, chunk), state: detectState(chunk) };
-}
-
-function splitChunks(text: string) {
-  return text
-    .replace(/\b(for|at)\s+(breakfast|lunch|dinner|a snack|snack)\b/gi, " ")
-    .split(/,|;|\+|\band\b|\bwith\b|\bplus\b|\balso\b|\n/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-export function detectMeal(text: string): EstimateResult["meal"] {
-  const t = text.toLowerCase();
-  if (/\bbreakfast\b/.test(t)) return "breakfast";
-  if (/\blunch\b/.test(t)) return "lunch";
-  if (/\bdinner|supper\b/.test(t)) return "dinner";
-  if (/\bsnack\b/.test(t)) return "snack";
-  return null;
-}
-
 export function mealForTime(d = new Date()): "breakfast" | "lunch" | "dinner" | "snack" {
   const h = d.getHours();
   if (h < 11) return "breakfast";
@@ -243,104 +115,4 @@ export function mealForTime(d = new Date()): "breakfast" | "lunch" | "dinner" | 
   if (h < 17) return "snack";
   if (h < 21) return "dinner";
   return "snack";
-}
-
-const PREP_ANSWERED = /\b(no oil|without oil|no butter|plain|dry|nothing|none|no sauce|nope|no\b|air[- ]?fried|boiled|steamed|poached|grilled|baked|roasted|oil|butter|sauce|dressing)\b/i;
-
-/**
- * Deterministic estimator used when no AI key is configured. It reads the whole
- * conversation, asks at most one bundled follow-up per turn, and only returns
- * numbers when every item has a quantity and a known cooked/raw state.
- */
-export function estimateFromConversation(messages: { role: "user" | "assistant"; content: string }[]): EstimateResult {
-  const userMsgs = messages.filter((m) => m.role === "user").map((m) => m.content);
-  if (!userMsgs.length) return { status: "needs_info", reply: "What did you eat?", items: [], meal: null };
-
-  const items: ParsedChunk[] = [];
-  const unknown: string[] = [];
-  userMsgs.forEach((msg, i) => {
-    for (const chunk of splitChunks(msg)) {
-      const p = parseChunk(chunk);
-      if (!p.food) {
-        const waiting = items.find((x) => !x.grams);
-        if (i > 0 && waiting) {
-          const q = quantityFor(waiting.food, chunk);
-          if (q.grams) Object.assign(waiting, q, { state: waiting.state ?? p.state });
-          continue;
-        }
-        if (i === 0 && /[a-z]{3,}/i.test(chunk) && !/^(i|i had|had|ate|i ate|just)$/i.test(chunk)) unknown.push(chunk);
-        continue;
-      }
-      if (!p.grams && /\b(no|without|zero|hold the)\b/i.test(chunk)) continue;
-      const existing = items.find((x) => x.food?.id === p.food!.id);
-      if (existing && !p.grams) {
-        if (p.state) existing.state = p.state;
-        continue;
-      }
-      if (i > 0 && !p.grams && existing === undefined && p.food.category !== "fat" && p.food.category !== "condiment") continue;
-      items.push(p);
-    }
-  });
-
-  const followUps = userMsgs.slice(1).join(" ");
-  const globalState = detectState(followUps);
-  for (const it of items) if (!it.state && globalState) it.state = globalState;
-
-  const meal = detectMeal(userMsgs.join(" "));
-
-  if (!items.length) {
-    return {
-      status: "unknown",
-      reply:
-        "I couldn't match that to foods I know well enough to estimate. Try describing it with amounts (e.g. “2 eggs and a slice of toast”), or use manual entry if you know the calories.",
-      items: [],
-      meal,
-    };
-  }
-
-  const questions: string[] = [];
-  const missingQty = items.filter((it) => !it.grams);
-  if (missingQty.length) questions.push(`About how much ${listNames(missingQty)}? Grams, ounces, or cups all work.`);
-
-  const needsState = items.filter((it) => it.weighed && it.food?.raw && !it.state);
-  if (needsState.length) questions.push(`${needsState.length > 1 ? "Were" : "Was"} the ${listNames(needsState)} weighed cooked or uncooked?`);
-
-  const prepItems = items.filter((it) => it.food?.prepMatters);
-  const allText = userMsgs.join(" ");
-  if (prepItems.length && !PREP_ANSWERED.test(allText) && userMsgs.length < 3)
-    questions.push(`Any oil, butter, or sauce on the ${listNames(prepItems)}?`);
-
-  if (questions.length && userMsgs.length < 2) {
-    return { status: "needs_info", reply: questions.slice(0, 2).join(" "), items: [], meal };
-  }
-
-  for (const it of items) {
-    if (!it.state) it.state = "cooked";
-    if (!it.grams && it.food) {
-      const unit = it.food.countUnit;
-      const per = (unit && it.food.units[unit]) || it.food.units.serving || it.food.units.unit || it.food.units.cup || 100;
-      it.grams = per;
-      if (!it.qtyLabel) it.qtyLabel = "typical serving";
-    }
-  }
-
-  const out: EstimateItem[] = items.map((it) => {
-    const state = it.state === "raw" ? "raw" : "cooked";
-    const m = macrosFor(it.food!, it.grams!, state);
-    const label = it.weighed ? `${it.qtyLabel}${it.food!.raw ? (state === "raw" ? " (uncooked)" : " (cooked)") : ""}` : it.qtyLabel || `${Math.round(it.grams!)} g`;
-    return { name: it.food!.name, quantity: label, ...m };
-  });
-
-  const total = out.reduce((s, x) => s + x.calories, 0);
-  let reply = out.some((item) => item.quantity === "typical serving")
-    ? `I used a typical serving where the amount wasn't clear. About ${total} calories. Review it before you log.`
-    : `Here's my estimate, about ${total} calories. Review it and log when it looks right.`;
-  if (unknown.length) reply += ` I left out “${unknown.slice(0, 2).join("”, “")}” because I couldn't estimate it reliably. You can add it yourself.`;
-  return { status: "ready", reply, items: out, meal };
-}
-
-function listNames(items: ParsedChunk[]) {
-  const names = Array.from(new Set(items.map((i) => i.food!.name.toLowerCase())));
-  if (names.length === 1) return names[0];
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

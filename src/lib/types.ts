@@ -1,3 +1,5 @@
+import type { WeightSource } from "./weight-source";
+
 export type Sex = "male" | "female" | "unspecified";
 export type Goal =
   | "fat_loss"
@@ -139,6 +141,8 @@ export interface DailyLog {
   sleepHours: number | null;
   sleepQuality: number | null;
   weightKg: number | null;
+  /** Where `weightKg` came from. Imports never replace a weight that is not from a health app. */
+  weightSource?: WeightSource | null;
   readiness: Readiness | null;
 }
 
@@ -167,7 +171,7 @@ export interface WorkoutDay {
 export interface Split {
   id: string;
   name: string;
-  source: "recommended" | "custom" | "ai";
+  source: "recommended" | "template" | "custom" | "ai";
   days: WorkoutDay[];
   rotation?: {
     startDate: string;

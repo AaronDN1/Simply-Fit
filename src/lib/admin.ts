@@ -1,15 +1,17 @@
 import type { AccountAccess, Settings } from "./types";
 
 /**
- * The only way into Admin. Add an email here and ship that change.
- * There is no request flow in the product. Matching ignores case and surrounding spaces.
+ * Admin access has two parts, and the server requires both:
+ *  - `app_metadata.role === "admin"`, set only with the service key. Users cannot change it.
+ *  - The email is listed in the server-only `ADMIN_EMAILS` environment variable (see `admin-allowlist.ts`).
+ *
+ * The browser only sees the first part, so the admin email list never ships to the browser.
+ * The browser check decides what to show. The server check decides what is allowed.
  */
-export const ADMIN_EMAILS = ["adnathans@gmail.com"];
+export const ADMIN_ROLE = "admin";
 
-export function isAdminEmail(email: string | null | undefined) {
-  const normalized = email?.trim().toLowerCase();
-  if (!normalized) return false;
-  return ADMIN_EMAILS.some((entry) => entry.toLowerCase() === normalized);
+export function hasAdminFlag(appMetadata: Record<string, unknown> | null | undefined) {
+  return appMetadata?.role === ADMIN_ROLE;
 }
 
 const ACCESS_PLANS = ["none", "free", "paid", "unlimited", "granted"] as const;
@@ -25,6 +27,8 @@ export function readAccess(settings: Pick<Settings, "access"> | null | undefined
 export interface AdminUserSummary {
   id: string;
   email: string;
+  /** True for accounts on the server's admin list. Those stay active. */
+  protectedAccount: boolean;
   name: string;
   createdAt: string | null;
   onboardedAt: string | null;

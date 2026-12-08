@@ -5,7 +5,10 @@
  * across a grid of 40,320 synthetic profiles. The grid stays inside the limits onboarding allows
  * (age 16–90, 120–230 cm, 90–400 lb), and a few tests deliberately go beyond them.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The grid tests generate tens of thousands of plans. They take far longer than the default 5 s limit under parallel load.
+vi.setConfig({ testTimeout: 120_000 });
 import {
   applyMacroTargets,
   buildPlan,

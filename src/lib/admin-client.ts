@@ -35,6 +35,10 @@ export async function loadBillingReconcile(offset = 0): Promise<{ livemode: bool
   return adminFetch(`/api/admin/billing/reconcile?offset=${offset}`);
 }
 
+export async function loadStripeWebhookIssues(limit = 30): Promise<{ rows: { id: string; type: string; status: string; error: string | null; receivedAt: string }[] }> {
+  return adminFetch(`/api/admin/billing/webhooks?limit=${limit}`);
+}
+
 export async function updateAdminAccess(mode: "demo" | "supabase", id: string, patch: Partial<AccountAccess>) {
   if (mode === "demo") {
     setLocalAccountAccess(id, patch);

@@ -137,6 +137,8 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
           sleep_hours: l.sleepHours,
           sleep_quality: l.sleepQuality,
           weight_kg: l.weightKg,
+          // Only sent when known, so an older copy of the day cannot clear the recorded source.
+          ...(l.weightSource !== undefined ? { weight_source: l.weightSource } : {}),
           readiness: l.readiness,
           updated_at: new Date().toISOString(),
         })

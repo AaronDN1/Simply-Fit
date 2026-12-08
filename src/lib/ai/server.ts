@@ -2,7 +2,8 @@ import "server-only";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
-import { consumePlanUsage, readBillingAccount, serverEntitlements } from "@/lib/billing-store";
+import { consumePlanUsage, readBillingAccount, refundPlanUsage, serverEntitlements, type UsageItem } from "@/lib/billing-store";
+import { decodeAttachment } from "@/lib/ai-attachment-check";
 import { isEligibleAge } from "@/lib/legal";
 import { limitsFor, usagePeriod } from "@/lib/plan-limits";
 import { safeError } from "@/lib/safe-log";
@@ -68,7 +69,7 @@ You give general fitness and nutrition information, not medical advice. If a use
 
 export type CloudDecision =
   | { mode: "offline"; note?: string }
-  | { mode: "cloud"; allergies: string; dietaryPreferences: string[] }
+  | { mode: "cloud"; allergies: string; dietaryPreferences: string[]; charged: UsageItem[] }
   | { mode: "error"; status: number; error: string };
 
 /**
@@ -150,7 +151,7 @@ export async function resolveCloudAi(opts: {
   if (usage === "unconfigured") {
     return { mode: "error", status: 503, error: "AI is unavailable until server rate limiting is configured." };
   }
-  return { mode: "cloud", allergies: profile.allergies, dietaryPreferences: profile.dietaryPreferences };
+  return { mode: "cloud", allergies: profile.allergies, dietaryPreferences: profile.dietaryPreferences, charged: items };
 }
 
 export function cloudError(decision: Extract<CloudDecision, { mode: "error" }>) {
@@ -159,10 +160,24 @@ export function cloudError(decision: Extract<CloudDecision, { mode: "error" }>) 
 
 export type AiAttachment = { type: "image" | "audio"; dataUrl: string; name: string };
 
+/**
+ * Returns the usage a request spent before the provider failed, so the person is not charged for an estimate
+ * they never received.
+ */
+export async function refundCloudAi(admin: Parameters<typeof refundPlanUsage>[0], userId: string, charged: UsageItem[]) {
+  try {
+    await refundPlanUsage(admin, userId, charged);
+  } catch (error) {
+    safeError("ai refund", error);
+  }
+}
+
+/** Browsers add codec parameters (data:audio/webm;codecs=opus;base64,...), so the MIME type stops at the first ";". */
 function decodeDataUrl(dataUrl: string) {
-  const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
-  if (!match) throw new Error("Invalid attachment.");
-  return { mime: match[1], buffer: Buffer.from(match[2], "base64") };
+  const buffer = decodeAttachment(dataUrl);
+  if (!buffer) throw new Error("Invalid attachment.");
+  const mime = dataUrl.match(/^data:([^;,]*)/)?.[1] || "application/octet-stream";
+  return { mime, buffer };
 }
 
 /** Converts browser attachments into OpenAI-compatible text, images, and transcribed audio. */
@@ -179,7 +194,7 @@ export async function prepareAiAttachments(
       continue;
     }
     const { mime, buffer } = decodeDataUrl(attachment.dataUrl);
-    const file = new File([buffer], attachment.name || "voice-note.webm", { type: mime });
+    const file = new File([new Uint8Array(buffer)], attachment.name || "voice-note.webm", { type: mime });
     const transcript = await openai.audio.transcriptions.create({ file, model: "gpt-4o-mini-transcribe" });
     if (transcript.text.trim()) transcripts.push(transcript.text.trim());
   }

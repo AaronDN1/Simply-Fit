@@ -163,6 +163,12 @@ export async function consumePlanUsage(admin: Admin, userId: string, items: Usag
   return data ? "ok" : "limited";
 }
 
+/** Gives back usage that was spent on a request which then failed at the provider. Never goes below zero. */
+export async function refundPlanUsage(admin: Admin, userId: string, items: UsageItem[]) {
+  const { error } = await admin.rpc("refund_plan_usage", { p_user: userId, p_items: items });
+  if (error) throw new Error(error.message);
+}
+
 export async function serverEntitlements(admin: Admin, userId: string) {
   const [billing, accepted] = await Promise.all([
     admin.from("billing_accounts").select("disabled_at").eq("user_id", userId).maybeSingle(),

@@ -10,6 +10,7 @@ function summaryFor(account: ReturnType<typeof listDemoAccounts>[number]): Admin
   return {
     id: account.id,
     email: account.email,
+    protectedAccount: false,
     name: snap?.profile.displayName || account.name,
     createdAt: account.createdAt ?? snap?.profile.createdAt ?? null,
     onboardedAt: snap?.profile.onboardedAt ?? null,
