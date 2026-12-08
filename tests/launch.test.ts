@@ -3,7 +3,7 @@ import { hostedAiEnabled, liveCheckoutEnabled } from "@/lib/launch";
 
 describe("launch configuration", () => {
   beforeEach(() => {
-    vi.stubEnv("ENABLE_HOSTED_AI", "true");
+    vi.stubEnv("ENABLE_HOSTED_AI", undefined);
     vi.stubEnv("ENABLE_LIVE_BILLING", "true");
     vi.stubEnv("AI_PROVIDER_DAY_LIMIT", "50");
     vi.stubEnv("OPENAI_API_KEY", "test-fixture-ai-key");
@@ -17,21 +17,34 @@ describe("launch configuration", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("requires public operator details and explicit enablement", () => {
+  it("enables AI on a configured setup without new flags, signing secrets, or public operator details", () => {
+    vi.stubEnv("AI_STATE_SECRET", undefined);
+    vi.stubEnv("LEGAL_OPERATOR_NAME", undefined);
+    vi.stubEnv("LEGAL_OPERATOR_ADDRESS", undefined);
+    vi.stubEnv("ENABLE_LIVE_BILLING", undefined);
     expect(hostedAiEnabled()).toBe(true);
-    expect(liveCheckoutEnabled()).toBe(true);
-    vi.stubEnv("LEGAL_OPERATOR_NAME", "");
-    expect(hostedAiEnabled()).toBe(false);
-    expect(liveCheckoutEnabled()).toBe(false);
-    vi.stubEnv("LEGAL_OPERATOR_NAME", "Test Operator");
-    vi.stubEnv("ENABLE_HOSTED_AI", "false");
     expect(liveCheckoutEnabled()).toBe(false);
   });
 
-  it("fails closed with a shared secret or a paused project budget", () => {
-    vi.stubEnv("AI_STATE_SECRET", process.env.SUPABASE_SERVICE_ROLE_KEY);
+  it("keeps the public operator and explicit enablement requirements for live checkout", () => {
+    expect(hostedAiEnabled()).toBe(true);
+    expect(liveCheckoutEnabled()).toBe(true);
+    vi.stubEnv("LEGAL_OPERATOR_NAME", "");
+    expect(hostedAiEnabled()).toBe(true);
+    expect(liveCheckoutEnabled()).toBe(false);
+    vi.stubEnv("LEGAL_OPERATOR_NAME", "Test Operator");
+    vi.stubEnv("ENABLE_LIVE_BILLING", "false");
+    expect(liveCheckoutEnabled()).toBe(false);
+    vi.stubEnv("ENABLE_LIVE_BILLING", "true");
+    vi.stubEnv("ENABLE_HOSTED_AI", "false");
     expect(hostedAiEnabled()).toBe(false);
-    vi.stubEnv("AI_STATE_SECRET", "another-signing-secret-for-unit-tests");
+    expect(liveCheckoutEnabled()).toBe(false);
+  });
+
+  it("fails closed without an OpenAI key or with a paused project budget", () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect(hostedAiEnabled()).toBe(false);
+    vi.stubEnv("OPENAI_API_KEY", "test-fixture-ai-key");
     vi.stubEnv("AI_PROVIDER_DAY_LIMIT", "0");
     expect(hostedAiEnabled()).toBe(false);
   });

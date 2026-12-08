@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signingReady, signState, signTurn, verifyState, verifyTurn, type SignedState } from "@/lib/ai/signing";
 
 const state: SignedState = {
@@ -7,18 +8,12 @@ const state: SignedState = {
   items: [{ id: "e1", name: "Eggs", quantity: "2 large", grams: 100, calories: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5 }],
 };
 
-const saved = { secret: process.env.AI_STATE_SECRET, service: process.env.SUPABASE_SERVICE_ROLE_KEY };
-
-beforeAll(() => {
-  process.env.AI_STATE_SECRET = "test-secret-for-signing-only";
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+beforeEach(() => {
+  vi.stubEnv("AI_STATE_SECRET", "test-secret-for-signing-only-32-chars");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
 });
 
-afterAll(() => {
-  if (saved.secret === undefined) delete process.env.AI_STATE_SECRET;
-  else process.env.AI_STATE_SECRET = saved.secret;
-  if (saved.service !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = saved.service;
-});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("signed meal state", () => {
   it("verifies the state the server signed", () => {
@@ -77,9 +72,21 @@ describe("signed assistant turns", () => {
 describe("signing configuration", () => {
   it("reports ready when a secret is set, and not ready without one", () => {
     expect(signingReady()).toBe(true);
-    delete process.env.AI_STATE_SECRET;
+    vi.stubEnv("AI_STATE_SECRET", undefined);
     expect(signingReady()).toBe(false);
     expect(signState("user-a", state)).toBeNull();
-    process.env.AI_STATE_SECRET = "test-secret-for-signing-only";
+  });
+
+  it("derives a separate signing key when an existing setup only has the service credential", () => {
+    const credential = "supabase-key-only-for-unit-tests";
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", credential);
+    vi.stubEnv("AI_STATE_SECRET", undefined);
+    const signature = signTurn("user-a", "Meal estimate");
+    expect(signingReady()).toBe(true);
+    expect(verifyTurn("user-a", "Meal estimate", signature)).toBe(true);
+    const direct = createHmac("sha256", credential).update("ai-turn.v1\nuser-a\nMeal estimate").digest("base64url");
+    expect(signature).not.toBe(direct);
+    vi.stubEnv("AI_STATE_SECRET", credential);
+    expect(signTurn("user-a", "Meal estimate")).toBe(signature);
   });
 });

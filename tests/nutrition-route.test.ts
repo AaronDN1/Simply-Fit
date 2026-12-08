@@ -58,7 +58,7 @@ function sentTurns(call: number) {
 }
 
 beforeEach(() => {
-  process.env.AI_STATE_SECRET = "route-test-secret";
+  process.env.AI_STATE_SECRET = "route-test-secret-for-signing-only";
   vi.resetAllMocks();
   mocks.modelOptions.mockImplementation(({ maxTokens, temperature }: { maxTokens: number; temperature: number }) => ({ model: "test-model", temperature, max_completion_tokens: maxTokens }));
   mocks.getRequestUser.mockResolvedValue({ configured: true, user: { id: USER }, token: "t" });

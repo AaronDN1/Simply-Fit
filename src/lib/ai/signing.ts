@@ -1,3 +1,4 @@
+import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MealItem, MealSlot } from "@/lib/meal-state";
 
@@ -7,7 +8,8 @@ import type { MealItem, MealSlot } from "@/lib/meal-state";
  * different account, or a made-up turn fails the check, and that part of the history is dropped.
  *
  * Each signature covers a domain label and the user id, so a state cannot be replayed as a reply, and neither can
- * be used by another account. AI_STATE_SECRET can be rotated independently of database administration.
+ * be used by another account. A dedicated AI_STATE_SECRET can be rotated independently of database
+ * administration. Existing installations can derive a signing key from their server-only credential.
  */
 
 export interface SignedState {
@@ -17,7 +19,11 @@ export interface SignedState {
 }
 
 function secret() {
-  return process.env.AI_STATE_SECRET?.trim() || null;
+  const dedicated = process.env.AI_STATE_SECRET?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (dedicated && dedicated.length >= 32 && dedicated !== serviceKey) return dedicated;
+  if (!serviceKey) return null;
+  return createHmac("sha256", serviceKey).update("simply-fit:ai-signing-key:v1").digest();
 }
 
 export function signingReady() {
