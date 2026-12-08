@@ -11,7 +11,6 @@ export function stripeLivemodeFromKey(key: string): boolean | null {
   if (/(?:^|[^a-z])(?:sk|rk)_test_/i.test(key)) return false;
   return null;
 }
-
 export function webhookShouldProcess(status: "absent" | "pending" | "completed") {
   return status !== "completed";
 }
@@ -147,11 +146,4 @@ export function disabledAccountEmailCopy() {
     subject: "Your Simply Fit account was disabled",
     text: `Your Simply Fit account was disabled. Any subscription on the account has been canceled and will not renew.\n\nIf this was a mistake, write to ${SUPPORT_EMAIL}.`,
   };
-}
-
-export function disableEmailFailedMessage(subscriptionCanceled: boolean) {
-  if (subscriptionCanceled) {
-    return "The subscription was canceled, but the email failed, so the account was not disabled. Try again to send the email and finish disabling.";
-  }
-  return "The account email could not be sent, so the account was not disabled.";
 }

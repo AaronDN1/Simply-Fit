@@ -26,9 +26,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (typeof body.disabled === "boolean") patch.disabledAt = body.disabled ? new Date().toISOString() : null;
   if (body.plan === "none" || body.plan === "granted") patch.plan = body.plan;
   try {
-    await setHostedAccess(gate.admin, gate.user, id, patch);
+    const warning = await setHostedAccess(gate.admin, gate.user, id, patch);
     const user = await hostedUserDetail(gate.admin, id);
-    return NextResponse.json(user);
+    return NextResponse.json(user && warning ? { ...user, warning } : user);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Couldn't update that account." }, { status: 400 });
   }

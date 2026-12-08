@@ -63,6 +63,8 @@ export async function GET(req: Request) {
       cardio: cardio.rows.map(toCardio),
       daily: daily.rows.map(toDaily),
       workouts: workouts.rows.map(toWorkout),
+    }, {
+      headers: { "Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="simply-fit-export.json"' },
     });
   } catch {
     return NextResponse.json({ error: "The export could not be read. Please try again." }, { status: 503 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useId } from "react";
+import { forwardRef, useId, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +69,27 @@ export interface ChoiceOption<T extends string> {
   icon?: React.ReactNode;
 }
 
+function moveRadioFocus(event: KeyboardEvent<HTMLDivElement>) {
+  const target = event.target;
+  if (!(target instanceof HTMLButtonElement) || target.getAttribute("role") !== "radio") return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]:not(:disabled)'));
+  const current = buttons.indexOf(target);
+  if (current < 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown": next = (current + 1) % buttons.length; break;
+    case "ArrowLeft":
+    case "ArrowUp": next = (current - 1 + buttons.length) % buttons.length; break;
+    case "Home": next = 0; break;
+    case "End": next = buttons.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  buttons[next].focus();
+  buttons[next].click();
+}
+
 /** Large tappable options (single or multi select). */
 export function Choices<T extends string>({
   options,
@@ -89,9 +110,10 @@ export function Choices<T extends string>({
   stagger?: boolean;
 }) {
   const selected = (v: T) => (Array.isArray(value) ? value.includes(v) : value === v);
+  const tabIndex = Math.max(0, options.findIndex((option) => selected(option.value)));
   const cols = { 1: "grid-cols-1", 2: "grid-cols-1 sm:grid-cols-2", 3: "grid-cols-2 sm:grid-cols-3", 4: "grid-cols-2 sm:grid-cols-4" }[columns];
   return (
-    <div className={cn("grid gap-2", cols)} role={multiple ? "group" : "radiogroup"}>
+    <div className={cn("grid gap-2", cols)} role={multiple ? "group" : "radiogroup"} onKeyDown={multiple ? undefined : moveRadioFocus}>
       {options.map((o, i) => {
         const on = selected(o.value);
         const button = (
@@ -99,6 +121,7 @@ export function Choices<T extends string>({
             type="button"
             role={multiple ? "checkbox" : "radio"}
             aria-checked={on}
+            tabIndex={multiple || i === tabIndex ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cn(
               "group relative flex h-full w-full items-start gap-3 rounded-2xl border text-left transition-colors",
@@ -159,13 +182,14 @@ export function Segmented<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className={cn("inline-flex rounded-full bg-sunken p-1", className)} role="tablist">
-      {options.map((o) => (
+    <div className={cn("inline-flex rounded-full bg-sunken p-1", className)} role="radiogroup" onKeyDown={moveRadioFocus}>
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
-          role="tab"
-          aria-selected={value === o.value}
+          role="radio"
+          aria-checked={value === o.value}
+          tabIndex={i === Math.max(0, options.findIndex((option) => option.value === value)) ? 0 : -1}
           onClick={() => onChange(o.value)}
           className={cn(
             "relative rounded-full font-medium transition-colors",

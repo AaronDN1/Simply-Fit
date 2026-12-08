@@ -13,7 +13,8 @@ import { legalFromSettings, legalStatus, REQUIRED_LEGAL, type RequiredLegal } fr
 import { fetchRequiredLegal } from "@/lib/legal-client";
 import { readAccess } from "@/lib/admin";
 import { consumeAdminReturn } from "@/lib/impersonation";
-import { accessToken, authMode, signOut } from "@/lib/auth";
+import { accessToken, authMode, deleteAccount, signOut } from "@/lib/auth";
+import { openBillingPortal } from "@/components/billing/plan-cards";
 
 /** Keeps signed-out users out, records legal acceptance, and sends new accounts through onboarding. */
 export function AppGate({ children }: { children: React.ReactNode }) {
@@ -137,7 +138,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (showLegal) return <LegalGate onAccept={accept} saving={saving} error={legalError} />;
+  if (showLegal) return <LegalGate onAccept={accept} saving={saving} error={legalError} hasBilling={Boolean(data.profile.settings.billing?.customerId)} />;
   if (!ready) {
     return (
       <div className="grid min-h-[100svh] place-items-center">
@@ -155,10 +156,24 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   );
 }
 
-function LegalGate({ onAccept, saving, error }: { onAccept: () => void; saving: boolean; error: string | null }) {
+function LegalGate({ onAccept, saving, error, hasBilling }: { onAccept: () => void; saving: boolean; error: string | null; hasBilling: boolean }) {
   const [terms, setTerms] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const both = terms && privacy;
+  async function accountAction(action: () => Promise<void>) {
+    setBusy(true);
+    setAccountError(null);
+    try {
+      await action();
+    } catch (reason) {
+      setAccountError(reason instanceof Error ? reason.message : "This account action could not be completed.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="grid min-h-[100svh] place-items-center px-5 py-10">
       <div className="w-full max-w-md">
@@ -178,6 +193,22 @@ function LegalGate({ onAccept, saving, error }: { onAccept: () => void; saving: 
         <Button className="mt-6 w-full" size="lg" onClick={onAccept} loading={saving} disabled={!both}>
           I agree
         </Button>
+        <details className="mt-5 text-sm">
+          <summary className="cursor-pointer font-medium">Manage my account without accepting</summary>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {authMode === "supabase" && <a className="self-center underline" href="/api/account/export">Download my data</a>}
+            {hasBilling && <Button variant="secondary" disabled={busy} onClick={() => void accountAction(openBillingPortal)}>Manage billing</Button>}
+            <Button variant="secondary" disabled={busy} onClick={() => void accountAction(async () => { await signOut(); window.location.assign("/"); })}>Sign out</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirmDelete((value) => !value)}>Delete account</Button>
+          </div>
+          {confirmDelete && (
+            <div className="mt-3">
+              <p>This deletes your account and logs and cancels any active subscription.</p>
+              <Button className="mt-2" variant="secondary" disabled={busy} onClick={() => void accountAction(async () => { await deleteAccount(); window.location.assign("/"); })}>Confirm permanent deletion</Button>
+            </div>
+          )}
+          {accountError && <p className="mt-3 text-clay" role="alert">{accountError}</p>}
+        </details>
       </div>
     </div>
   );

@@ -1,13 +1,28 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 3110);
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${port}`;
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid Playwright port");
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
+const productionBuild = process.env.PLAYWRIGHT_PRODUCTION_BUILD === "1";
+const demo = process.env.PLAYWRIGHT_DEMO === "1";
+const launch = (argv: string) => `npx next ${argv} --hostname 127.0.0.1 --port ${port}`;
 
 /** Mirrors CI: configured Supabase without real credentials so signed-out API calls get 401. Use e2e-hosted for real local auth. */
 const serverEnv: Record<string, string> = {
-  NEXT_PUBLIC_SUPABASE_URL: process.env.E2E_SUPABASE_URL ?? "https://example.supabase.co",
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.E2E_SUPABASE_ANON_KEY ?? "public-anon-key-for-e2e",
-  SUPABASE_SERVICE_ROLE_KEY: process.env.E2E_SUPABASE_SERVICE_KEY ?? "",
+  NEXT_PUBLIC_SUPABASE_URL: demo ? "" : process.env.E2E_SUPABASE_URL ?? "https://example.supabase.co",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: demo ? "" : process.env.E2E_SUPABASE_ANON_KEY ?? "public-anon-key-for-e2e",
+  SUPABASE_SERVICE_ROLE_KEY: demo ? "" : process.env.E2E_SUPABASE_SERVICE_KEY ?? "",
+  NEXT_PUBLIC_SITE_URL: baseURL,
+  AI_PROVIDER_DAY_LIMIT: "0",
+  OPENAI_API_KEY: "",
+  STRIPE_SECRET_KEY: "",
+  STRIPE_WEBHOOK_SECRET: "",
+  STRIPE_WEBHOOK_SECRET_LOCAL: "",
+  RESEND_API_KEY: "",
+  ERROR_ALERT_WEBHOOK: "",
+  ERROR_ALERT_EMAIL: "",
+  ENABLE_LIVE_BILLING: "false",
+  NEXT_TELEMETRY_DISABLED: "1",
 };
 
 const inheritedEnv: Record<string, string> = {};
@@ -40,9 +55,14 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
     },
     {
+      name: "mobile-webkit",
+      testMatch: /public\.spec\.ts/,
+      use: { ...devices["iPhone 13"] },
+    },
+    {
       name: "hosted",
       testMatch: /hosted\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Pixel 7"] },
     },
     {
       name: "production",
@@ -53,9 +73,9 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_SKIP_SERVER
     ? undefined
     : {
-        command: `npx next dev -p ${port}`,
+        command: productionBuild ? `npm run build && ${launch("start")}` : launch("dev"),
         url: `${baseURL}/api/health`,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 180_000,
         env: { ...inheritedEnv, ...serverEnv },
       },

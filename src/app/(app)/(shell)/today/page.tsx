@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Check, ChevronRight, Dumbbell, Footprints, HeartPulse, Moon, Scale, Timer, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Dumbbell, Footprints, HeartPulse, Moon, Scale, Timer } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { AnimatedNumber, Bar, MiniBars, Ring, Sparkline } from "@/components/ui/data";
 import { CardioForm, CheckInForm, SleepForm, StepsForm, WeightForm } from "@/components/app/quick-log";
 import { useStore } from "@/lib/store";
@@ -221,9 +222,6 @@ export default function TodayPage() {
           <h2 className="mb-2 shrink-0 text-[15px] font-semibold tracking-tight">At a glance</h2>
           <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-3 gap-2.5">
         {cards.map((c) =>
-          open === c.key ? (
-            <div key={c.key} className="min-h-[96px] rounded-[var(--radius-card)] border border-dashed border-line lg:min-h-0" />
-          ) : (
             <motion.button
               key={c.key}
               layoutId={`card-${c.key}`}
@@ -249,7 +247,6 @@ export default function TodayPage() {
                 </div>
               )}
             </motion.button>
-          )
         )}
           </div>
         </div>
@@ -257,27 +254,15 @@ export default function TodayPage() {
         </div>
       </div>
 
-      <AnimatePresence>
-        {open && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
-            <motion.div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(null)} />
-            <motion.div
-              layoutId={`card-${open}`}
-              role="dialog"
-              aria-modal="true"
-              className="relative max-h-[90dvh] w-full overflow-y-auto rounded-t-[28px] border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-lift)] sm:max-w-lg sm:rounded-[24px] sm:p-6"
-              transition={{ type: "spring", stiffness: 380, damping: 34 }}
-            >
-              <button onClick={() => setOpen(null)} className="absolute right-4 top-4 grid size-8 place-items-center rounded-full text-muted hover:bg-sunken hover:text-ink" aria-label="Close">
-                <X className="size-4" />
-              </button>
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: 0.12 } }} exit={{ opacity: 0, transition: { duration: 0.05 } }}>
-                <Detail k={open} close={() => setOpen(null)} />
-              </motion.div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <Sheet
+        open={Boolean(open)}
+        onClose={() => setOpen(null)}
+        title={cards.find((card) => card.key === open)?.label ?? "Daily details"}
+        className="sm:max-w-lg"
+        titleHidden
+      >
+        {open && <Detail k={open} close={() => setOpen(null)} />}
+      </Sheet>
     </div>
   );
 }

@@ -146,7 +146,11 @@ export async function startPlan(plan: AccountTier, next: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ plan, next }),
   });
-  const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+  const data = (await res.json().catch(() => null)) as { url?: string; error?: string; needsOnboarding?: boolean } | null;
+  if (res.status === 409 && data?.needsOnboarding && plan !== "free") {
+    window.location.assign(`/onboarding?plan=${plan}`);
+    return;
+  }
   if (!res.ok || !data?.url) throw new Error(billingError(data?.error, "Couldn't open billing."));
   window.location.assign(data.url);
 }

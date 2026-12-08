@@ -23,6 +23,8 @@ export type DataSource = "manual" | "apple_health" | "health_connect" | "ai";
 /** All body measurements are stored metric; display units are a setting. */
 export interface Intake {
   age: number;
+  /** The user explicitly submitted their age, height, and weight. Absent on older plans. */
+  bodyConfirmed?: true;
   sex: Sex;
   heightCm: number;
   weightKg: number;
@@ -77,7 +79,7 @@ export interface PlanCalculation {
   requestedCalories: number;
   requestedWeeklyRateKg: number;
   /** Why the plan differs from the request. Null when it doesn't. */
-  limit: null | "minor-guideline" | "minor-pace" | "supervision" | "warning-line" | "macros" | "ceiling";
+  limit: null | "minor-guideline" | "minor-pace" | "supervision" | "warning-line" | "weight-stability" | "macros" | "ceiling";
 }
 
 export interface Plan {

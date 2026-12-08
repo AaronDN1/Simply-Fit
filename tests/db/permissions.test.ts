@@ -2,8 +2,6 @@
  * Database permission and integrity tests against the local Supabase stack.
  * Run with `npm run test:db`. Skipped by `npm test` because the local URL is unset.
  *
- * `it.fails` marks a confirmed gap: the body states the correct behavior and
- * passes only while the gap exists.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -205,13 +203,49 @@ describe.skipIf(!enabled)("local database: billing and authority tables", () => 
     expect(release.error).not.toBeNull();
   });
 
-  /** 0002 revoked this from `public` only; Supabase grants anon and authenticated separately. The app no longer calls it. */
-  it.fails("the retired consume_ai_quota function cannot be called without the service role", async () => {
+  it("the retired consume_ai_quota function cannot be called", async () => {
     const anon = createClient(URL, ANON, options);
     const byAnon = await anon.rpc("consume_ai_quota", { p_user: a.id, p_bucket: "probe", p_limit: 1000 });
     const byUser = await a.client.rpc("consume_ai_quota", { p_user: a.id, p_bucket: "probe", p_limit: 1000 });
     expect(byAnon.error).not.toBeNull();
     expect(byUser.error).not.toBeNull();
+  });
+
+  it("permits only the service role to hold one billing sync lease per customer", async () => {
+    const customer = `test-${crypto.randomUUID()}`;
+    const left = { p_customer: customer, p_token: crypto.randomUUID() };
+    const right = { p_customer: customer, p_token: crypto.randomUUID() };
+    expect((await a.client.rpc("claim_billing_sync", left)).error).not.toBeNull();
+    try {
+      expect((await service.rpc("claim_billing_sync", left)).data).toBe(true);
+      expect((await service.rpc("claim_billing_sync", right)).data).toBe(false);
+      expect((await service.rpc("release_billing_sync", right)).error).toBeNull();
+      expect((await service.rpc("claim_billing_sync", right)).data).toBe(false);
+    } finally {
+      await service.rpc("release_billing_sync", left);
+      await service.rpc("release_billing_sync", right);
+    }
+    expect((await service.rpc("claim_billing_sync", right)).data).toBe(true);
+    await service.rpc("release_billing_sync", right);
+  });
+
+  it("caps provider reservations across concurrent callers and hides the meter from users", async () => {
+    expect((await a.client.rpc("reserve_ai_provider_call", { p_limit: 10 })).error).not.toBeNull();
+    const before = await service.from("ai_provider_days").select("calls").eq("day", today).maybeSingle();
+    expect(before.error).toBeNull();
+    const previous = before.data?.calls ?? 0;
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 3 }, () => service.rpc("reserve_ai_provider_call", { p_limit: previous + 1 }))
+      );
+      expect(results.every((result) => !result.error)).toBe(true);
+      expect(results.filter((result) => result.data)).toHaveLength(1);
+    } finally {
+      const meter = service.from("ai_provider_days");
+      const cleanup = previous > 0 ? meter.update({ calls: previous }) : meter.delete();
+      const result = await cleanup.eq("day", today).eq("calls", previous + 1);
+      expect(result.error).toBeNull();
+    }
   });
 
   it("a user reads nothing from the audit log, usage counters, Stripe events, or checkout claims", async () => {
@@ -280,45 +314,54 @@ describe.skipIf(!enabled)("local database: age gate and data integrity", () => {
     expect(res.error).not.toBeNull();
   });
 
-  it("documents a low-severity leak: any signed-in user can ask whether another account's age is eligible", async () => {
+  it("users can check their own age eligibility but cannot check another account", async () => {
     const other = await makeAccount("eligible");
-    const res = await a.client.rpc("profile_is_eligible", { uid: other.id });
-    expect(res.data).toBe(true);
-    await service.auth.admin.deleteUser(other.id);
+    try {
+      expect((await a.client.rpc("profile_is_eligible", { uid: a.id })).data).toBe(true);
+      expect((await a.client.rpc("profile_is_eligible", { uid: other.id })).data).toBe(false);
+    } finally {
+      await service.auth.admin.deleteUser(other.id);
+    }
   });
 });
 
-describe.skipIf(!enabled)("local database: health import race", () => {
+describe.skipIf(!enabled)("local database: daily writes", () => {
   beforeAll(async () => {
     service = createClient(URL, SERVICE, options);
-    a = await makeAccount("health");
+    a = await makeAccount("daily");
   });
 
   afterAll(async () => {
     if (a) await service.auth.admin.deleteUser(a.id);
   });
 
-  /** Mirrors the read-then-write in src/app/api/health/ingest/route.ts (lines 88–93). */
-  it.fails("a health sync does not erase a settings change saved while it was running", async () => {
-    await a.client.from("profiles").update({ settings: { units: { weight: "lb", height: "imperial" } }, updated_at: new Date().toISOString() }).eq("id", a.id);
-    const read = await a.client.from("profiles").select("settings").eq("id", a.id).single();
-    const stale = (read.data?.settings ?? {}) as Record<string, unknown>;
-
-    await a.client.from("profiles").update({ settings: { ...stale, units: { weight: "kg", height: "metric" } }, updated_at: new Date().toISOString() }).eq("id", a.id);
-
-    const health = { appleHealth: "connected", lastSyncAt: new Date().toISOString() };
-    await a.client.from("profiles").update({ settings: { ...stale, health } }).eq("id", a.id);
-
-    const after = await service.from("profiles").select("settings").eq("id", a.id).single();
-    expect((after.data?.settings as { units: { weight: string } }).units.weight).toBe("kg");
+  it("preserves unrelated fields during concurrent updates and allows a field to be cleared", async () => {
+    const request = { p_date: today };
+    const results = await Promise.all([
+      a.client.rpc("save_daily_patch", { ...request, p_patch: { weight_kg: 80, weight_source: "manual" } }),
+      a.client.rpc("save_daily_patch", { ...request, p_patch: { sleep_hours: 8 } }),
+      a.client.rpc("save_daily_patch", { ...request, p_patch: { steps: 8000, steps_source: "manual" } }),
+    ]);
+    expect(results.map((result) => result.error)).toEqual([null, null, null]);
+    const row = await a.client.from("daily_logs").select("*").eq("date", today).single();
+    expect(row.data).toMatchObject({ steps: 8000, sleep_hours: 8, weight_kg: 80, weight_source: "manual" });
+    expect((await a.client.rpc("save_daily_patch", { ...request, p_patch: { sleep_hours: null } })).error).toBeNull();
+    const after = await a.client.from("daily_logs").select("*").eq("date", today).single();
+    expect(after.data).toMatchObject({ steps: 8000, sleep_hours: null, weight_kg: 80, weight_source: "manual" });
   });
 
-  it("a health sync write leaves updated_at unchanged, so other tabs cannot detect it", async () => {
-    const before = await service.from("profiles").select("updated_at, settings").eq("id", a.id).single();
-    const settings = (before.data?.settings ?? {}) as Record<string, unknown>;
-    await a.client.from("profiles").update({ settings: { ...settings, health: { healthConnect: "connected" } } }).eq("id", a.id);
-    const after = await service.from("profiles").select("updated_at").eq("id", a.id).single();
-    expect(after.data?.updated_at).toBe(before.data?.updated_at);
+  it("allows a caller to clear their own logs but protects other accounts", async () => {
+    const other = await makeAccount("clear");
+    try {
+      expect((await a.client.from("food_entries").insert(food(a.id))).error).toBeNull();
+      expect((await other.client.from("food_entries").insert(food(other.id))).error).toBeNull();
+      expect((await a.client.rpc("clear_tracking_logs", { p_user: other.id })).error).not.toBeNull();
+      expect((await a.client.rpc("clear_tracking_logs", { p_user: a.id })).error).toBeNull();
+      expect((await a.client.from("food_entries").select("id")).data).toHaveLength(0);
+      expect((await other.client.from("food_entries").select("id")).data).toHaveLength(1);
+    } finally {
+      await service.auth.admin.deleteUser(other.id);
+    }
   });
 });
 

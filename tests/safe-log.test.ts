@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { redact, safeError } from "@/lib/safe-log";
+vi.mock("next/server", () => ({ after: (callback: () => Promise<void>) => void callback() }));
 
 describe("redact", () => {
   it("strips secrets and long quoted strings", () => {
@@ -50,7 +51,7 @@ describe("safeError", () => {
       "https://hooks.example/alert",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ scope: "stripe webhook", line: "Error customer missing" }),
+        body: JSON.stringify({ scope: "stripe webhook", line: "Error" }),
       }),
     );
   });

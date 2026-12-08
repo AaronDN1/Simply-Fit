@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -8,10 +8,11 @@ import { ArrowLeft, ArrowRight, CalendarDays, Dumbbell, HeartPulse, Leaf, Mounta
 import { Logo } from "@/components/logo";
 import { DayScale, DietPicks, Instrument, InstrumentRow, MealRhythm, PaceCards, ScaleSlider } from "@/components/app/intake-ui";
 import { Button } from "@/components/ui/button";
-import { Choices, Field, Input, Segmented, Textarea } from "@/components/ui/field";
+import { Choices, Field, Input, Segmented, Textarea, UnitInput } from "@/components/ui/field";
 import { useStore } from "@/lib/store";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
-import { ageBlockMessage, isEligibleAge } from "@/lib/legal";
+import { ADULT_AGE } from "@/lib/legal";
+import { onboardingBodyError } from "@/lib/onboarding-body";
 import { GOAL_LABEL, generatePlan, paceOptions, rateBounds, recommendedGainLabel, recommendedLossLabel, usesMinorPlanLimits } from "@/lib/plan";
 import { kgToLb, lbToKg } from "@/lib/units";
 import { clamp, round } from "@/lib/utils";
@@ -84,28 +85,20 @@ export default function OnboardingPage() {
   const [readyPlan, setReadyPlan] = useState<Plan | null>(null);
   const [choosingPlan, setChoosingPlan] = useState(false);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
-  const buildRef = useRef<{ key: string; promise: Promise<Plan>; done?: Plan } | null>(null);
-  const buildQueue = useRef(Promise.resolve());
+  const savingPlan = useRef(false);
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((s) => ({ ...s, [k]: v }));
   const toggle = <T extends string>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   function validate(draft: Draft) {
-    if (step === 1) {
-      if (draft.age !== "" && draft.age < 16) return "Simply Fit is for people 16 and older, so we can't build a plan or store health data for this age.";
-      if (!draft.age || draft.age > 90) return "Enter an age between 16 and 90.";
-      if (!draft.heightCm || draft.heightCm < 120 || draft.heightCm > 230) return "Enter your height.";
-      if (!draft.weightKg || draft.weightKg < 35 || draft.weightKg > 300) return "Enter your current weight.";
-    }
+    if (step === 1) return onboardingBodyError(draft);
     if (step === 0 && draft.goal === "custom" && !draft.customGoal.trim()) return "Tell us a little about your goal, or pick one above.";
     return null;
   }
 
   function go(delta: number, skip = false) {
-    const draft = step === 1 && delta > 0 && !skip ? commitBody(d) : d;
-    if (draft !== d) setD(draft);
     if (delta > 0 && !skip) {
-      const e = validate(draft);
+      const e = validate(d);
       if (e) return setError(e);
       setSkipped((current) => {
         const next = new Set(current);
@@ -120,57 +113,26 @@ export default function OnboardingPage() {
     setStep((s) => Math.max(0, s + delta));
   }
 
-  function queueBuild(draft: Draft) {
-    const key = JSON.stringify({ draft, units });
-    if (buildRef.current?.key === key) return buildRef.current.promise;
-    const job = buildQueue.current.then(async () => {
-      const committed = commitBody(draft);
-      const intake: Intake = { ...committed, age: Number(committed.age), heightCm: Number(committed.heightCm), weightKg: Number(committed.weightKg) };
-      if (!isEligibleAge(intake.age)) throw new Error(ageBlockMessage());
+  async function finish() {
+    if (savingPlan.current) return;
+    const error = onboardingBodyError(d);
+    if (error) {
+      setStep(1);
+      setError(error);
+      return;
+    }
+    savingPlan.current = true;
+    setBuilding(true);
+    try {
+      const intake: Intake = { ...d, age: Number(d.age), heightCm: Number(d.heightCm), weightKg: Number(d.weightKg), bodyConfirmed: true };
       const plan = generatePlan(intake, units);
       const split = recommendedSplit(intake, plan.levers.liftingDays);
       await updateProfile((p) => ({ intake, plan, split, settings: { ...p.settings, units }, onboardedAt: p.onboardedAt ?? new Date().toISOString() }));
-      return plan;
-    });
-    buildQueue.current = job.then(
-      () => undefined,
-      () => undefined
-    );
-    const entry = { key, promise: job };
-    buildRef.current = entry;
-    job.then((plan) => {
-      if (buildRef.current === entry) buildRef.current = { ...entry, done: plan };
-    }).catch(() => {
-      if (buildRef.current === entry) buildRef.current = null;
-    });
-    return job;
-  }
-
-  useEffect(() => {
-    if (step !== STEPS.length - 1) return;
-    queueBuild(d).catch(() => undefined);
-  }, [step, d, units]);
-
-  async function finish() {
-    const draft = commitBody(d);
-    if (draft !== d) setD(draft);
-    if (!isEligibleAge(Number(draft.age))) {
-      setError(ageBlockMessage());
-      return;
-    }
-    const key = JSON.stringify({ draft, units });
-    const ready = buildRef.current?.key === key ? buildRef.current.done : undefined;
-    if (ready) {
-      setReadyPlan(ready);
-      return;
-    }
-    setBuilding(true);
-    try {
-      const plan = await (buildRef.current?.key === key ? buildRef.current.promise : queueBuild(draft));
       setReadyPlan(plan);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save your plan.", "error");
     } finally {
+      savingPlan.current = false;
       setBuilding(false);
     }
   }
@@ -222,20 +184,33 @@ export default function OnboardingPage() {
 
   if (building) return <Building />;
   if (choosingPlan) {
+    const freeOnly = usesMinorPlanLimits(Number(d.age));
+    const requested = new URLSearchParams(window.location.search).get("plan");
+    const requestedLabel = requested === "paid" ? "Paid" : requested === "unlimited" ? "Unlimited" : null;
     return (
       <div className="mx-auto flex min-h-[100svh] w-full max-w-5xl flex-col px-5 py-8">
         <Logo href="#" />
-        <h1 className="mt-10 font-display text-[40px] leading-[1.05] tracking-tight sm:text-[48px]">Choose how you want to use it</h1>
-        <p className="mt-3 max-w-xl text-[15px] text-muted">Free is enough to start. Paid and Unlimited add cloud AI. You can change or cancel later in Settings.</p>
-        <div className="mt-8">
-          <PlanCards busy={planBusy} onChoose={chooseAccountPlan} />
-        </div>
+        <h1 className="mt-10 font-display text-[40px] leading-[1.05] tracking-tight sm:text-[48px]">{freeOnly ? "Start with Free" : "Choose how you want to use it"}</h1>
+        {freeOnly ? (
+          <>
+            <p className="mt-3 max-w-xl text-[15px] text-muted">Free includes your personalized plan and manual logging. Paid subscriptions and hosted AI features are available from age {ADULT_AGE}.</p>
+            <Button className="mt-8 self-start" loading={planBusy === "free"} onClick={() => chooseAccountPlan("free")}>Start free</Button>
+          </>
+        ) : (
+          <>
+            <p className="mt-3 max-w-xl text-[15px] text-muted">
+              {requestedLabel ? `You came here for ${requestedLabel}. Choose it below or start free.` : "Free is enough to start. Paid and Unlimited increase your AI limits."} You can change or cancel later in Settings.
+            </p>
+            <div className="mt-8">
+              <PlanCards busy={planBusy} onChoose={chooseAccountPlan} />
+            </div>
+          </>
+        )}
       </div>
     );
   }
   if (readyPlan) {
-    const committed = commitBody(d);
-    const revealIntake: Intake = { ...committed, age: Number(committed.age), heightCm: Number(committed.heightCm), weightKg: Number(committed.weightKg) };
+    const revealIntake: Intake = { ...d, age: Number(d.age), heightCm: Number(d.heightCm), weightKg: Number(d.weightKg) };
     return <PlanReveal plan={readyPlan} intake={revealIntake} units={units} lines={assumptionLines(skipped, d)} goal={GOAL_LABEL[d.goal]} onContinue={continueToPlan} />;
   }
 
@@ -313,43 +288,40 @@ export default function OnboardingPage() {
                   </div>
                   <Instrument>
                     <InstrumentRow>
-                      <ScaleSlider
-                        label="Age"
-                        value={num(d.age, 28)}
-                        display={`${Math.round(num(d.age, 28))} yrs`}
-                        min={16}
-                        max={90}
-                        onChange={(v) => set("age", v)}
-                        ticks={[
-                          { value: 16, label: "16" },
-                          { value: 30, label: "30" },
-                          { value: 45, label: "45" },
-                          { value: 60, label: "60" },
-                          { value: 75, label: "75" },
-                          { value: 90, label: "90" },
-                        ]}
-                      />
+                      <Field label="Age">
+                        <UnitInput value={d.age} unit="years" min={0} max={120} step={1} onChange={(value) => set("age", value)} />
+                      </Field>
                     </InstrumentRow>
                     <InstrumentRow>
-                      <HeightScale cm={d.heightCm} metric={units.height === "metric"} onChange={(v) => set("heightCm", v)} />
+                      <Field label="Height" hint={units.height === "imperial" ? "For example, 5 ft 9 in is 69 inches." : undefined}>
+                        <UnitInput
+                          value={d.heightCm === "" ? "" : round(d.heightCm / (units.height === "imperial" ? 2.54 : 1), 0.01)}
+                          unit={units.height === "imperial" ? "in" : "cm"}
+                          step={0.1}
+                          onChange={(value) => set("heightCm", value === "" ? "" : value * (units.height === "imperial" ? 2.54 : 1))}
+                        />
+                      </Field>
                     </InstrumentRow>
                     <InstrumentRow>
-                      <WeightScale label="Current weight" kg={d.weightKg} unit={units.weight} onChange={(v) => set("weightKg", v)} />
+                      <Field label="Current weight">
+                        <UnitInput
+                          value={d.weightKg === "" ? "" : round(units.weight === "lb" ? kgToLb(d.weightKg) : d.weightKg, 0.01)}
+                          unit={units.weight}
+                          step={0.1}
+                          onChange={(value) => set("weightKg", value === "" ? "" : units.weight === "lb" ? lbToKg(value) : value)}
+                        />
+                      </Field>
                     </InstrumentRow>
                     <InstrumentRow>
-                      <WeightScale
-                        label="Goal weight"
-                        hint={d.goalWeightKg == null ? "Optional. Drag to set a target." : "Optional"}
-                        kg={d.goalWeightKg ?? d.weightKg}
-                        empty={d.goalWeightKg == null}
-                        unit={units.weight}
-                        onChange={(v) => set("goalWeightKg", v === "" ? null : v)}
-                      />
-                      {d.goalWeightKg != null && (
-                        <button type="button" onClick={() => set("goalWeightKg", null)} className="mt-1 text-[13px] font-medium text-muted hover:text-ink">
-                          Clear goal weight
-                        </button>
-                      )}
+                      <Field label="Goal weight" hint="Optional">
+                        <UnitInput
+                          value={d.goalWeightKg == null ? "" : round(units.weight === "lb" ? kgToLb(d.goalWeightKg) : d.goalWeightKg, 0.01)}
+                          unit={units.weight}
+                          min={0}
+                          step={0.1}
+                          onChange={(value) => set("goalWeightKg", value === "" || value <= 0 ? null : units.weight === "lb" ? lbToKg(value) : value)}
+                        />
+                      </Field>
                     </InstrumentRow>
                   </Instrument>
                   <Field label="Sex" hint="Optional. This slightly improves the energy estimate.">
@@ -592,8 +564,7 @@ function PaceStep({
 }) {
   const directional = d.goal === "fat_loss" || d.goal === "muscle_gain";
   const minor = usesMinorPlanLimits(Number(d.age));
-  const body = commitBody(d);
-  const intake: Intake = { ...body, age: Number(body.age), heightCm: Number(body.heightCm), weightKg: Number(body.weightKg) };
+  const intake: Intake = { ...d, age: Number(d.age), heightCm: Number(d.heightCm), weightKg: Number(d.weightKg) };
   const paces = directional ? paceOptions(intake) : [];
   const bounds = rateBounds(intake);
   const maxKg = d.goal === "fat_loss" ? Math.abs(bounds.maxLoss) : bounds.maxGain;
@@ -681,7 +652,9 @@ function PaceStep({
       {directional && !hasPaceChoices && (
         <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
           {d.goal === "fat_loss"
-            ? "Your estimated maintenance is already at the lowest calories this plan will set, so there is no loss pace to choose. The plan will hold your weight steady."
+            ? usesMinorPlanLimits(Number(d.age))
+              ? "Your plan will aim to maintain your weight. Simply Fit starts recommending weight-loss targets at age 18."
+              : "Your estimated maintenance is already at the lowest calories this plan will set, so there is no loss pace to choose. The plan will hold your weight steady."
             : "There is no gain pace to choose with these numbers. The plan will hold at maintenance."}
         </p>
       )}
@@ -691,109 +664,15 @@ function PaceStep({
       <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
         Simply Fit gives general fitness and nutrition guidance, not medical advice. If you're pregnant, managing a medical condition, or have a history of disordered
         eating, please check with a qualified professional before changing how you eat.
-        {usesMinorPlanLimits(Number(d.age)) ? " Before 18, the plan will not set a loss faster than 1 lb a week, and calories stay at or above the sedentary estimate for your age and sex, or at your maintenance if that is lower." : ""}
       </p>
     </>
   );
-}
-
-function num(value: number | "" | null, fallback: number) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function commitBody(draft: Draft): Draft {
-  if (draft.age !== "" && draft.heightCm !== "" && draft.weightKg !== "") return draft;
-  return {
-    ...draft,
-    age: num(draft.age, 28),
-    heightCm: num(draft.heightCm, 175),
-    weightKg: num(draft.weightKg, 77),
-  };
 }
 
 function sleepLabel(hours: number) {
   const h = Math.floor(hours);
   const m = Math.round((hours % 1) * 60);
   return m ? `${h}h ${m}m` : `${h}h`;
-}
-
-function feetLabel(totalInches: number) {
-  const ft = Math.floor(totalInches / 12);
-  const inches = totalInches % 12;
-  return `${ft}′${inches}″`;
-}
-
-function HeightScale({ cm, metric, onChange }: { cm: number | ""; metric: boolean; onChange: (cm: number) => void }) {
-  if (metric) {
-    const value = Math.round(num(cm, 175));
-    return (
-      <ScaleSlider
-        label="Height"
-        value={value}
-        display={`${value} cm`}
-        min={120}
-        max={230}
-        onChange={onChange}
-        ticks={[
-          { value: 120, label: "120" },
-          { value: 160, label: "160" },
-          { value: 190, label: "190" },
-          { value: 230, label: "230" },
-        ]}
-      />
-    );
-  }
-  const inches = Math.round(num(cm, 175) / 2.54);
-  return (
-    <ScaleSlider
-      label="Height"
-      value={inches}
-      display={feetLabel(inches)}
-      min={48}
-      max={90}
-      onChange={(v) => onChange(Math.round(v * 2.54))}
-      ticks={[
-        { value: 48, label: "4′" },
-        { value: 60, label: "5′" },
-        { value: 72, label: "6′" },
-        { value: 84, label: "7′" },
-        { value: 90, label: "7′6″" },
-      ]}
-    />
-  );
-}
-
-function WeightScale({
-  label,
-  hint,
-  kg,
-  unit,
-  empty,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  kg: number | "" | null;
-  unit: "lb" | "kg";
-  empty?: boolean;
-  onChange: (kg: number | "") => void;
-}) {
-  const lb = unit === "lb";
-  const fallback = lb ? 170 : 77;
-  const shown = Math.round(num(kg === "" || kg == null ? "" : lb ? kgToLb(kg) : kg, fallback));
-  return (
-    <ScaleSlider
-      label={label}
-      hint={hint}
-      muted={empty}
-      value={shown}
-      display={empty ? "None" : `${shown} ${unit}`}
-      min={lb ? 90 : 40}
-      max={lb ? 400 : 180}
-      onChange={(v) => onChange(lb ? lbToKg(v) : v)}
-      ticks={(lb ? [90, 160, 230, 300, 400] : [40, 80, 120, 160, 180]).map((n) => ({ value: n, label: String(n) }))}
-    />
-  );
 }
 
 const EXPERIENCE_LABEL = { new: "new to lifting", intermediate: "some lifting experience", advanced: "experienced" } as const;

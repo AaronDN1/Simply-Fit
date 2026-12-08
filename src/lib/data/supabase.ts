@@ -127,22 +127,19 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
     async deleteCardio(id) {
       check(await supabase.from("cardio_entries").delete().eq("id", id).eq("user_id", uid));
     },
-    async upsertDaily(l) {
-      check(
-        await supabase.from("daily_logs").upsert({
-          user_id: uid,
-          date: l.date,
-          steps: l.steps,
-          steps_source: l.stepsSource,
-          sleep_hours: l.sleepHours,
-          sleep_quality: l.sleepQuality,
-          weight_kg: l.weightKg,
-          // Only sent when known, so an older copy of the day cannot clear the recorded source.
-          ...(l.weightSource !== undefined ? { weight_source: l.weightSource } : {}),
-          readiness: l.readiness,
-          updated_at: new Date().toISOString(),
-        })
-      );
+    async upsertDaily(log, patch) {
+      check(await supabase.rpc("save_daily_patch", {
+        p_date: log.date,
+        p_patch: {
+          steps: patch.steps,
+          steps_source: patch.stepsSource,
+          sleep_hours: patch.sleepHours,
+          sleep_quality: patch.sleepQuality,
+          weight_kg: patch.weightKg,
+          weight_source: patch.weightSource,
+          readiness: patch.readiness,
+        },
+      }));
     },
     async upsertWorkout(l) {
       check(
@@ -163,11 +160,7 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
       check(await supabase.from("workout_logs").delete().eq("id", id).eq("user_id", uid));
     },
     async clearAll() {
-      await Promise.all(
-        ["food_entries", "cardio_entries", "daily_logs", "workout_logs"].map(async (t) =>
-          check(await supabase.from(t).delete().eq("user_id", uid))
-        )
-      );
+      check(await supabase.rpc("clear_tracking_logs", { p_user: uid }));
     },
   };
 }

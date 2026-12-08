@@ -43,6 +43,7 @@ export interface AdminUserDetail extends AdminUserSummary {
   units: string;
   proteinG: number | null;
   liftingDays: number | null;
+  warning?: string;
 }
 
 export interface AdminDirectory {

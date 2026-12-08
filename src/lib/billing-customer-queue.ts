@@ -1,6 +1,6 @@
 /**
  * Serializes billing work per Stripe customer on one server instance. Two webhook deliveries for the same
- * customer then run one after another instead of racing. Other instances can still overlap until a database lock exists.
+ * customer then run one after another instead of retrying for the database lease unnecessarily.
  */
 const tails = new Map<string, Promise<unknown>>();
 

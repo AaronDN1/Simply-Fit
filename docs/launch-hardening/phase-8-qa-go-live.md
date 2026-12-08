@@ -1,92 +1,36 @@
-# Phase 8: QA and go-live
+# Release plan and go-live gates
 
-Status: **complete in repo** (Dec 2026). Automated Playwright + Vitest evidence below. **Live Stripe** and several manual matrix rows still need your sign-off before charging real cards.
+This is the current rollout checklist. Earlier phase notes describe the state when those phases were written.
 
-## Automated evidence
+## 1. Contain known data and security risks
 
-| Check | Command | Result (local `main`) |
-| --- | --- | --- |
-| Unit / route tests | `npm test` | **253 passed**, 38 skipped (291 total) |
-| Playwright (CI default) | `npm run test:e2e` | **9 passed**, 2 skipped (demo persona) |
-| Playwright (production) | `npm run test:e2e:production` | **2 passed** vs `https://www.smplyfit.com` |
-| Playwright (hosted auth) | `npm run test:e2e:hosted` | Requires Docker + `supabase start`; sets `E2E_EMAIL` / `E2E_PASSWORD` |
-| Playwright (browser demo) | `PLAYWRIGHT_DEMO=1` + blank `E2E_SUPABASE_*` | Optional; exercises localStorage demo path |
-| DB integration | `npm run test:db` | Requires Docker + local Supabase |
-| Typecheck / lint / build | `npm run typecheck`, `lint`, `build` | Build uses real `.env.local`; CI uses stub Supabase |
-| Dependency audit | `npm audit --audit-level=high` | In CI workflow |
-| Production liveness | `GET https://www.smplyfit.com/api/health` | `{"ok":true}` |
+- The unsupported native health writer returns 503. Web logging uses a field-level update, and clearing tracked logs is transactional.
+- Migration 0015 removes the retired quota writer and narrows age-eligibility checks to the caller.
+- The manual Stripe cutover archives data outside the exposed schema, refuses unknown-mode accounts, preserves complimentary access, and leaves live records alone. Keep backups, set an archive retention period, and coordinate the key switch with an approved maintenance window. The script is never applied automatically.
 
-### Playwright projects
+## 2. Make account and billing journeys safe
 
-| Project | Purpose |
-| --- | --- |
-| `api` | `/api/health`, `/api/legal/required`, signed-out AI → **401**, origin behavior |
-| `desktop-chrome` / `mobile-chrome` | Marketing + auth shell |
-| `hosted` | Real sign-in against local Supabase (`scripts/e2e-hosted.mjs`) |
-| `production` | Smoke against production URL (`PLAYWRIGHT_SKIP_SERVER=1`) |
+- Onboarding requires age (16 to 90), height and weight before the user saves a plan. A maintenance floor prevents calorie deficits for users ages 16 and 17 and underweight profiles. Paid subscriptions and hosted AI features start at age 18.
+- Require current agreements and a confirmed adult profile for paid checkout. Use a separate portal for existing subscribers to cancel or manage billing even during a catalog problem. Keep `ENABLE_LIVE_BILLING=false` until sign-off.
+- Migration 0016 shares a per-customer billing lease across app instances. A failed email does not undo a completed admin disable. Destructive account deletion requires a recent sign-in.
+- The agreement screen allows billing, export and account deletion without accepting updated documents. Verify the wording and health-data practices with the qualified reviewer for the launch jurisdictions.
 
-Default e2e dev server uses placeholder Supabase URL/anon key (same idea as CI) so API adversarial tests expect **401** without cookies. This hides **Explore with sample data**; use hosted or `PLAYWRIGHT_DEMO` for persona flows.
+## 3. Verify accessibility, AI safeguards, and operations
 
-## Production database
+- Shared dialogs use native keyboard focus and return focus on close. Single-choice controls support arrow keys.
+- Production pages use a per-response script nonce. Verify hydration, auth, and navigation against the optimized build.
+- Migration 0017 adds a shared daily provider-call limit. Set `AI_PROVIDER_DAY_LIMIT` to the pilot budget, including media and retries. Set it to zero to pause AI without pausing manual logging. OpenAI's own project spend alerts should also be configured.
+- Monitor `/api/health` for liveness and `/api/health/ready` for Supabase Auth and schema readiness. Validate alert delivery during a staging incident and perform a backup restore drill.
 
-Migrations **0001–0014** applied on project `pngazpqzerhillahhyjc` (through weight source `0014` and admin audit status `0013`).
+## 4. Require green release checks
 
-## Launch-hardening phase checklist
+Run `npm ci`, `npm audit --audit-level=high`, `npm run lint`, `npm run typecheck`, and `npm test`. Use current Chromium and WebKit binaries from Playwright. CI also starts local Supabase, runs `npm run test:db`, and builds and runs `npm run test:e2e:hosted` with external providers disabled. That suite creates a disposable local account.
 
-| Phase | Theme | Repo status |
-| --- | --- | --- |
-| 0–2 | Findings, consent, AI-first | Shipped earlier |
-| 1 | Nutrition engine / policy | Shipped (see `phase-1-nutrition-engine.md`) |
-| 3 | Food AI | Partial (USDA spike, Turnstile, cost breaker — see `phase-3-food-ai.md`) |
-| 4 | Training AI | Complete (`phase-4-training-ai.md`) |
-| 5 | Security & data | Complete; CSP nonce deferred (`phase-5-security-and-data.md`) |
-| 6 | Stripe readiness | Complete in code; **policy decisions open** (`phase-6-stripe-readiness.md`) |
-| 7 | Operations | Health, Dependabot, audit CI, **ERROR_ALERT_EMAIL** (`phase-7-operations.md`) |
-| 8 | QA & go-live | This doc + Playwright |
+Verified on the readiness branch with local Supabase: 252 unit tests, 40 database tests, 12 public browser/API tests, two local-demo browser tests, and all seven tests against the optimized hosted build. The hosted journey covers agreements, rejected incomplete checkout, onboarding, Free selection, keyboard controls, logging, export, and deletion. The dependency audit returned zero known advisories. Two read-only smoke checks also passed on the existing public deployment.
 
-## Manual QA matrix
+## 5. Stage, smoke-test, and decide
 
-Use **Stripe test mode** on production or a preview with test keys. Record pass/fail in the **Sign-off** column before live billing.
-
-| Persona | What to verify | Sign-off |
-| --- | --- | --- |
-| New user | Signup → onboarding → today; legal gate if versions bump | ☐ |
-| Returning | Sign-in → today → log food, weight, workout | ☐ |
-| Free | AI meal / training draft limits enforced | ☐ |
-| Paid | Checkout (test card) → portal → cancel at period end | ☐ |
-| Admin | MFA → directory → impersonate → exit; billing reconcile; webhook issues | ☐ |
-| Adversarial | Signed-out `POST /api/ai/*` → 401; cross-site cookie write → 403 | ☐ (API covered by e2e) |
-| Health import | Manual weight wins over Health sync after `0014` | ☐ |
-| Alerts | Trigger a server error; confirm **ERROR_ALERT_EMAIL** delivery | ☐ |
-
-Gaps intentionally **not** automated: live admin MFA, real Stripe live mode, full nutrition audit grid (long-running Vitest).
-
-## Open risks / decisions
-
-- Phase 6 policy: `past_due` access, refunds, disputes, promos, tax (`phase-6-stripe-readiness.md`).
-- Sandbox → live: run `sandbox-billing-archive.sql` on a backup copy first.
-- Phase 3: USDA spike, Turnstile, cost circuit breaker (partial).
-- CSP: `unsafe-inline` scripts in production (Phase 5 deferred).
-- Supabase Pro backups (optional).
-
-## Live-mode runbook (approval required)
-
-1. Complete sandbox lifecycle and manual matrix above.
-2. Create live prices ($12 / $29 lookup keys) in Stripe.
-3. Run archive SQL on staging; verify Free downgrades and `granted` preserved.
-4. Swap Stripe env vars to live; redeploy Vercel.
-5. Admin: Check Stripe billing + Show webhook issues.
-6. One real-card smoke test on your own account; monitor `ERROR_ALERT_EMAIL`.
-
-## Error alerts (Option A)
-
-Vercel production must have:
-
-- `ERROR_ALERT_EMAIL` — inbox for server errors
-- `RESEND_API_KEY` + `EMAIL_FROM` — already required for account mail
-
-Deploy must include `src/lib/safe-log.ts` + `src/lib/mail.ts` (`sendErrorAlertEmail`).
-
-## Deploy note
-
-Push latest `main` so Vercel runs CI (`npm test`, `npm run test:e2e`, build). Confirm production env vars (especially `ERROR_ALERT_EMAIL`, `ADMIN_EMAILS`, `NEXT_PUBLIC_SITE_URL=https://www.smplyfit.com`).
+- Deploy to a staging environment after applying migrations 0015–0017 there. Confirm the correct project, canonical origin and credentials. Run the public smoke suite against staging, then cover email confirmation and recovery, Google sign-in, admin MFA and impersonation, and real AI text, photo and voice calls on dedicated test accounts.
+- Run the entire **Stripe test-mode** lifecycle in staging, including price validation, purchase, cancel, upgrades, payment failure, refund and event replay. Decide grace periods, promos, disputes, taxes and refunds. Dry-run the sandbox cutover on a reviewed backup copy and check the archive permissions, complimentary accounts, and reconciliation.
+- After the launch owner approves production changes, take a backup, apply the forward migrations before deploying the app, confirm readiness on the exact deployed commit, and verify liveness, sign-in and rollback. Keep live checkout off through the beta.
+- Open live checkout only after the owner approves the cutover and the pilot demonstrates retention and acceptable high-usage AI costs. Record the release SHA, the tested payment and renewal cases, and where alerts go.

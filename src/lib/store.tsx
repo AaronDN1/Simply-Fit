@@ -13,6 +13,7 @@ import { buildDemoSnapshot } from "./data/seed";
 import { writeImpersonation, type ImpersonationTarget } from "./impersonation";
 import { createAdminActAdapter } from "./data/admin-remote";
 import { dailyWeightPatch, type DeviceWeightSource } from "./weight-source";
+import { applyCurrentCalorieFloor } from "./plan";
 
 type Status = "loading" | "signed_out" | "ready" | "error";
 
@@ -119,6 +120,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const claim = await fetch("/api/billing/claim", { method: "POST" }).then((res) => res.json().catch(() => null)).catch(() => null);
         if (claim && typeof claim === "object" && "attached" in claim && claim.attached) snap = await adapter.current.load();
       }
+      const { profile } = snap;
+      if (profile.plan && profile.intake) {
+        snap = { ...snap, profile: { ...profile, plan: applyCurrentCalorieFloor(profile.intake, profile.plan, profile.settings.units) } };
+      }
       setData(snap);
       setStatus("ready");
     } catch (e) {
@@ -184,9 +189,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       data,
       updateProfile: async (patch) => {
         const before = dataRef.current.profile;
-        const patchObject = typeof patch === "function" ? patch(before) : patch;
+        const patchObject = { ...(typeof patch === "function" ? patch(before) : patch) };
         const nextProfile = { ...before, ...patchObject };
         if (nextProfile.intake && !isEligibleAge(nextProfile.intake.age)) throw new Error(ageBlockMessage());
+        if (patchObject.intake && nextProfile.plan) {
+          const reviewed = applyCurrentCalorieFloor(patchObject.intake, nextProfile.plan, nextProfile.settings.units);
+          if (reviewed !== nextProfile.plan) nextProfile.plan = patchObject.plan = reviewed;
+        }
         const fields = changedProfileFields(before, nextProfile);
         const applyPatch = (current: Profile) => ({ ...current, ...patchObject });
         if (!fields.length) {
@@ -264,10 +273,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveDaily: async (date, patch, opts) => {
         assertHealthAge(dataRef.current.profile);
         const cur = dataRef.current.daily.find((d) => d.date === date) ?? emptyDaily(date);
-        const log = { ...cur, ...dailyWeightPatch(cur, patch, opts?.weightSource), date };
+        const changes = dailyWeightPatch(cur, patch, opts?.weightSource);
+        const log = { ...cur, ...changes, date };
         await mutate(
           (s) => ({ ...s, daily: s.daily.some((d) => d.date === date) ? s.daily.map((d) => (d.date === date ? log : d)) : [...s.daily, log] }),
-          (a) => a.upsertDaily(log),
+          (a) => a.upsertDaily(log, changes),
           (current, previous) => ({ ...current, daily: restoreDaily(current.daily, previous.daily, date) }),
         );
       },

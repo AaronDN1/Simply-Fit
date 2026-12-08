@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { authCookieOptions, REMEMBER_COOKIE } from "../session-cookie";
+import { hasConfirmedAdultBody } from "../onboarding-body";
 import { SUPABASE_ANON_KEY, SUPABASE_URL, isSupabaseConfigured } from "./config";
 
 export async function getSupabaseServer() {
@@ -65,8 +66,9 @@ export async function loadOwnAiProfile(req: Request, userId: string) {
     dietaryPreferences: Array.isArray(intake.dietaryPreferences) ? intake.dietaryPreferences.filter((item): item is string => typeof item === "string") : [],
     allergies: typeof intake.allergies === "string" ? intake.allergies : "",
     age: intake.age,
+    confirmedAdult: hasConfirmedAdultBody(intake),
     onboardedAt: typeof data.onboarded_at === "string" ? data.onboarded_at : null,
-    // Training facts the coach checks against. The server reads them so the browser cannot change them.
+    // Prefer the saved training facts to values bundled with an individual request.
     experience: pick(intake.experience, EXPERIENCE_VALUES),
     equipment: pick(intake.equipment, EQUIPMENT_VALUES),
     liftingSessionMinutes: inRange(intake.liftingSessionMinutes, 15, 180),

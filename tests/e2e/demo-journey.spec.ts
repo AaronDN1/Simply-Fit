@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-/** Browser-only demo mode (no Supabase URL). Default e2e uses placeholder Supabase; run with PLAYWRIGHT_DEMO=1 and empty Supabase env to enable. */
+/** Browser-only demo mode. PLAYWRIGHT_DEMO=1 starts with no Supabase configuration. */
 test.describe("local demo persona", () => {
-  test.skip(!process.env.PLAYWRIGHT_DEMO, "Set PLAYWRIGHT_DEMO=1 and blank E2E_SUPABASE_URL to run browser demo tests.");
+  test.skip(process.env.PLAYWRIGHT_DEMO !== "1", "Set PLAYWRIGHT_DEMO=1 to run browser demo tests.");
 
   test("explore sample data reaches today", async ({ page }) => {
     await page.goto("/login");

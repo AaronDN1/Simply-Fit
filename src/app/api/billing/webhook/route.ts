@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { BillingState } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 function customerId(value: string | { id: string } | null | undefined) {
   if (!value) return null;

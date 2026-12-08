@@ -4,6 +4,7 @@ import { accountDeletionPlan, cancelFailedMessage } from "@/lib/account-delete";
 import { readBillingAccount } from "@/lib/billing-store";
 import { assertOwnedCustomer, cancelAllSubscriptions, currentStripeLivemode, getStripe } from "@/lib/stripe-server";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
+import { hasRecentAuthentication } from "@/lib/aal";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,9 @@ export async function POST(req: Request) {
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Not available in local demo mode." }, { status: 400 });
   if (!auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasRecentAuthentication(auth.token)) {
+    return NextResponse.json({ error: "Sign out and sign in again, then return here to confirm deletion." }, { status: 403 });
+  }
 
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Account deletion isn't configured on this server yet." }, { status: 501 });

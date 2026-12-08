@@ -9,7 +9,8 @@ import { auditedAdminAction } from "./admin-audit";
 import { isCrossSiteWrite } from "./origin";
 import { mapBillingAccount, mapConsent, overlayAuthority, type BillingAccountRecord } from "./authority";
 import { saveBillingAccount } from "./billing-store";
-import { disableEmailFailedMessage, RECONCILE_LABEL, reconcileIssues, type ReconcileIssue } from "./billing-safety";
+import { RECONCILE_LABEL, reconcileIssues, type ReconcileIssue } from "./billing-safety";
+import { safeError } from "./safe-log";
 import { sendDisabledAccountEmail } from "./mail";
 import { cancelSubscriptionsForDisable, currentStripeLivemode, describeCustomerBilling } from "./stripe-server";
 import { addDays, todayISO } from "./utils";
@@ -142,28 +143,14 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
   if (patch.disabledAt && isAllowlistedAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
   const current = await billingFor(admin, id);
   // The pending audit row is written before any side effect (Stripe cancellation, email, ban).
-  await auditedAdminAction(
+  return auditedAdminAction(
     admin,
     actor,
     "set_access",
     id,
     { plan: patch.plan ?? null, disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null },
     async () => {
-      if (patch.disabledAt) {
-        const email = text(row.email);
-        if (!email) throw new Error("This account has no email, so it was not disabled.");
-        const outcome = await cancelSubscriptionsForDisable(current);
-        try {
-          await sendDisabledAccountEmail(email);
-        } catch (error) {
-          const unconfigured = error instanceof Error && error.message.startsWith("Email isn't configured");
-          if (unconfigured && outcome === "canceled") {
-            throw new Error("Email isn't configured. The subscription was canceled, but the account was not disabled. Set RESEND_API_KEY and EMAIL_FROM, then try again.");
-          }
-          if (unconfigured) throw error;
-          throw new Error(disableEmailFailedMessage(outcome === "canceled"));
-        }
-      }
+      if (patch.disabledAt) await cancelSubscriptionsForDisable(current);
       await saveBillingAccount(admin, id, {
         plan: patch.plan ?? current?.plan ?? "none",
         disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
@@ -172,6 +159,17 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
         const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
         if (banned.error) throw new Error(banned.error.message);
       }
+      if (patch.disabledAt) {
+        try {
+          const email = text(row.email);
+          if (!email) throw new Error("This account has no email.");
+          await sendDisabledAccountEmail(email);
+        } catch (error) {
+          safeError("admin disable notification", error);
+          return "Account disabled. The notification could not be sent.";
+        }
+      }
+      return null;
     }
   );
 }
@@ -469,9 +467,7 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
     return { ok: true };
   }
   if (op === "clearAll") {
-    await Promise.all(
-      ["food_entries", "cardio_entries", "daily_logs", "workout_logs"].map(async (table) => check(await admin.from(table).delete().eq("user_id", userId)))
-    );
+    check(await admin.rpc("clear_tracking_logs", { p_user: userId }));
     return { ok: true };
   }
   throw new Error("Unknown admin action.");

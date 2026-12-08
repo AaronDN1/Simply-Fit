@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LegalSection, SupportEmail } from "@/components/legal/document";
+import { ADULT_AGE, MAX_AGE, MIN_AGE } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Terms of service" };
 
@@ -24,7 +25,7 @@ export default function TermsPage() {
 
       <LegalSection title="Who can agree">
         <p>
-          You must be 16 or older. The app asks for your age before it saves a plan or health data, and it will refuse an age outside 16 to 90. You represent that the information you give is yours and is accurate, that you will keep it current, and that you are not barred from using the service.
+          You must be {MIN_AGE} through {MAX_AGE} to create a personalized plan. Paid subscriptions and hosted AI features are available from age {ADULT_AGE}. You represent that the information you give is yours and is accurate, that you will keep it current, and that you are not barred from using the service.
         </p>
         <p>
           If you are under the age of majority where you live, you represent that a parent or guardian who is allowed to agree for you has reviewed these terms with you. Do not create an account or enter health information for a child.
@@ -43,7 +44,7 @@ export default function TermsPage() {
           Changing how you eat or train can injure you or make you ill. You assume that risk. Talk with a qualified professional before you change how you eat or train if you are pregnant, managing a medical condition, taking medication, or have a history of disordered eating. Stop if you feel unwell. If you have chest pain, fainting, trouble breathing, or any other urgent symptom, contact local emergency services. The support inbox cannot help in an emergency.
         </p>
         <p>
-          When cloud AI is on, meal text, photos, voice notes, diet preferences, and allergies are sent to OpenAI to produce a reply, as the privacy policy describes. When it is off, those requests stay with the built-in estimator. AI output can be inaccurate, incomplete, or unsuitable. We do not guarantee that an AI feature will be available or that a reply is fit for a particular purpose.
+          If you request an AI meal estimate or workout draft, Simply Fit sends the request and relevant details to OpenAI as described in the privacy policy. You can continue to log food and workouts manually. AI output can be inaccurate, incomplete, or unsuitable. We do not guarantee that an AI feature will be available or that a reply is fit for a particular purpose.
         </p>
         <p>
           If Supabase is not configured, the app runs as a local demo and keeps data in that browser. The hosted app stores the account and logs with Supabase. Google processes sign-in if you choose Google. Steps, sleep, workouts, and weight are the numbers you type in.
@@ -144,7 +145,7 @@ export default function TermsPage() {
 
       <LegalSection title="Changes">
         <p>
-          We may update these terms. The date at the top is the current version. If the change needs a new agreement, the app will ask you to accept the new terms and the privacy policy before you continue. If you do not accept, you must stop using the service. While the account is still open you may delete it from Settings.
+          We may update these terms. The date at the top is the current version. If the change needs a new agreement, the app will ask you to accept it before you continue. If you do not accept, the agreement screen still lets you manage billing, export your data, or delete your account.
         </p>
       </LegalSection>
 

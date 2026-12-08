@@ -234,26 +234,21 @@ export async function findOrCreateCustomer(opts: { userId: string; email?: strin
 export async function createPlanPortal(opts: { customerId: string; plan: "free" | PaidPlan; returnUrl: string }) {
   const client = getStripe();
   if (!client) return null;
-  const catalog = await ensureCatalog(client);
-  const configuration = await portalConfiguration(client, catalog);
   const listed = await listAllSubscriptions(client, opts.customerId);
   const subscription = listed.find((item) => liveSubscription(item));
-  if (!subscription) return createPortal(opts.customerId, opts.returnUrl);
-  const itemId = subscription.items.data[0]?.id;
-  const price = opts.plan === "paid" ? catalog.paid.priceId : opts.plan === "unlimited" ? catalog.unlimited.priceId : null;
-  const flow =
-    opts.plan === "free" || !itemId || !price
-      ? { type: "subscription_cancel" as const, subscription_cancel: { subscription: subscription.id } }
-      : {
-          type: "subscription_update_confirm" as const,
-          subscription_update_confirm: { subscription: subscription.id, items: [{ id: itemId, price, quantity: 1 }] },
-        };
+  if (opts.plan === "free") return createPortal(opts.customerId, opts.returnUrl, subscription?.id);
+  const itemId = subscription?.items.data[0]?.id;
+  if (!subscription || !itemId) return createPortal(opts.customerId, opts.returnUrl);
+  const catalog = await ensureCatalog(client);
+  const configuration = await portalConfiguration(client, catalog);
+  const price = catalog[opts.plan].priceId;
   const session = await client.billingPortal.sessions.create({
     customer: opts.customerId,
     return_url: opts.returnUrl,
     configuration,
     flow_data: {
-      ...flow,
+      type: "subscription_update_confirm",
+      subscription_update_confirm: { subscription: subscription.id, items: [{ id: itemId, price, quantity: 1 }] },
       after_completion: { type: "redirect", redirect: { return_url: opts.returnUrl } },
     },
   });
@@ -300,12 +295,32 @@ export async function assertOwnedCustomer(customerId: string, userId: string): P
   }
 }
 
-export async function createPortal(customerId: string, returnUrl: string) {
+export async function createPortal(customerId: string, returnUrl: string, cancelSubscriptionId?: string) {
   const client = getStripe();
   if (!client) return null;
-  const catalog = await ensureCatalog(client);
-  const configuration = await portalConfiguration(client, catalog);
-  const session = await client.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl, configuration });
+  // The management portal must remain available even if a sales price is retired or invalid.
+  const configs = await client.billingPortal.configurations.list({ limit: 100, active: true });
+  const existing = configs.data.find((config) => config.metadata?.simplyfit === "account_management");
+  const configuration = existing ?? await client.billingPortal.configurations.create({
+    metadata: { simplyfit: "account_management" },
+    features: {
+      invoice_history: { enabled: true },
+      payment_method_update: { enabled: true },
+      subscription_cancel: { enabled: true, mode: "at_period_end" },
+    },
+  }, { idempotencyKey: "simplyfit_account_management_v1" });
+  const session = await client.billingPortal.sessions.create({
+    customer: customerId,
+    return_url: returnUrl,
+    configuration: configuration.id,
+    ...(cancelSubscriptionId ? {
+      flow_data: {
+        type: "subscription_cancel" as const,
+        subscription_cancel: { subscription: cancelSubscriptionId },
+        after_completion: { type: "redirect" as const, redirect: { return_url: returnUrl } },
+      },
+    } : {}),
+  });
   return session.url;
 }
 
@@ -387,7 +402,23 @@ export async function syncCustomerSubscription(
   patch: Partial<BillingState> = {},
   eventLivemode?: boolean,
 ): Promise<"updated" | "unmatched"> {
-  return runBillingCustomerWork(customerId, () => syncCustomerSubscriptionInner(customerId, patch, eventLivemode));
+  return runBillingCustomerWork(customerId, async () => {
+    const admin = getSupabaseAdmin();
+    if (!admin) return "unmatched";
+    const args = { p_customer: customerId, p_token: crypto.randomUUID() };
+    const claimed = await admin.rpc("claim_billing_sync", args);
+    if (claimed.error || claimed.data !== true) throw new Error("Billing sync is busy or unavailable. Retry shortly.");
+    try {
+      return await syncCustomerSubscriptionInner(customerId, patch, eventLivemode);
+    } finally {
+      try {
+        const release = await admin.rpc("release_billing_sync", args);
+        if (release.error) console.error("[billing] could not release sync lease", release.error.code);
+      } catch {
+        console.error("[billing] could not release sync lease");
+      }
+    }
+  });
 }
 
 async function syncCustomerSubscriptionInner(

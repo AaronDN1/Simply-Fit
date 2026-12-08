@@ -15,8 +15,8 @@ export const LEGAL_DOCS: readonly LegalDoc[] = ["terms", "privacy", "ai_health_d
 export type RequiredLegal = Record<LegalDoc, string | null>;
 
 export const REQUIRED_LEGAL: RequiredLegal = {
-  terms: "2026-11-30-3",
-  privacy: "2026-11-30-3",
+  terms: "2026-12-07",
+  privacy: "2026-12-07",
   ai_health_data: null,
 };
 
@@ -28,8 +28,9 @@ export type AcceptedLegal = Partial<Record<LegalDoc, string>>;
 
 export const MIN_AGE = 16;
 export const MAX_AGE = 90;
+export const ADULT_AGE = 18;
 
-export const LEGAL_UPDATED = "November 30, 2026";
+export const LEGAL_UPDATED = "December 7, 2026";
 
 /** Support and the main public address for the app. There is no other contact channel. */
 export const SUPPORT_EMAIL = "smplyfitsupport@gmail.com";

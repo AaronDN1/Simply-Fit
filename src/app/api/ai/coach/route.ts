@@ -1,18 +1,22 @@
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
-import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, resolveCloudAi } from "@/lib/ai/server";
-import { getRequestUser, loadOwnAiProfile } from "@/lib/supabase/server";
+import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
+import { getRequestUser, getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { checkSplit, tidyPrescription } from "@/lib/training-policy";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
+import { checkAttachment } from "@/lib/ai-attachment-check";
+import { ProviderBudgetUnavailable } from "@/lib/ai/provider-budget";
 import { safeError } from "@/lib/safe-log";
 import { EXERCISES, recommendedSplit, restDay } from "@/lib/workouts";
 import type { EquipmentAccess, Split, TrainingStyle } from "@/lib/types";
 
+export const maxDuration = 60;
+
 const Body = z.object({
   request: z.string().max(800).default(""),
   profile: z.object({
-    goal: z.string(),
+    goal: z.string().max(100),
     experience: z.enum(["new", "intermediate", "advanced"]),
     equipment: z.enum(["full_gym", "home_gym", "home_dumbbells", "bodyweight"]),
     trainingStyle: z.enum(["strength", "hypertrophy", "general", "athletic"]),
@@ -151,6 +155,10 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const { request, currentSplit, attachments, useCloud } = parsed.data;
+  for (const attachment of attachments ?? []) {
+    const result = checkAttachment(attachment);
+    if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 400 });
+  }
 
   // Signed-in users: experience, equipment, session length, and training days come from the stored profile.
   // The browser copy is used only in local demo mode, or when a stored value is missing.
@@ -189,10 +197,12 @@ export async function POST(req: Request) {
   }
 
   const openai = getOpenAI();
-  if (!openai) return NextResponse.json({ error: "AI is unavailable." }, { status: 503 });
+  const admin = getSupabaseAdmin();
+  if (!openai || !admin || !auth.user) return NextResponse.json({ error: "AI is unavailable." }, { status: 503 });
 
   try {
-    const prepared = await prepareAiAttachments(openai, attachments, "high");
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
+    const prepared = await prepareAiAttachments(openai, attachments, "high", signal);
     const library = EXERCISES.map((e) => e.name).join(", ");
     const requestContent = [
       { type: "text", text: `Profile: ${age !== null ? `age ${age}, ` : ""}goal ${profile.goal}, experience ${profile.experience}, equipment ${profile.equipment}, style ${profile.trainingStyle}, currently ${profile.liftingDays} days/week, ~${profile.sessionMinutes} min sessions.
@@ -219,7 +229,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
           content: requestContent,
         },
       ],
-    });
+    }, signal);
     const result = AiSplit.parse(JSON.parse(raw));
     const split: Split = {
       id: crypto.randomUUID(),
@@ -253,6 +263,8 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
     if (result.rotation) tidy.rotation = { startDate: new Date().toISOString().slice(0, 10), days: tidy.days };
     return NextResponse.json({ reply: result.reply, split: tidy, warnings: checkSplit(tidy, context), engine: "openai" });
   } catch (e) {
+    await refundCloudAi(admin, auth.user.id, decision.charged);
+    if (e instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: e.message }, { status: 503 });
     safeError("coach", e);
     return NextResponse.json({ error: aiFailureMessage(e, "plan") }, { status: 502 });
   }

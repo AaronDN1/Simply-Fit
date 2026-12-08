@@ -7,16 +7,18 @@ describe("catalogPriceMatches", () => {
 
   it("accepts the expected paid price", () => {
     expect(
-      catalogPriceMatches({ active: true, unit_amount: PAID_PRICE_CENTS, currency: "usd", recurring: { interval: "month" } as never }, paid),
+      catalogPriceMatches({ active: true, unit_amount: PAID_PRICE_CENTS, currency: "usd", recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } as never }, paid),
     ).toBe(true);
   });
 
   it("refuses inactive, wrong amount, currency, or interval", () => {
-    const base = { active: true, unit_amount: PAID_PRICE_CENTS, currency: "usd", recurring: { interval: "month" } as never };
+    const base = { active: true, unit_amount: PAID_PRICE_CENTS, currency: "usd", recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } as never };
     expect(catalogPriceMatches({ ...base, active: false }, paid)).toBe(false);
     expect(catalogPriceMatches({ ...base, unit_amount: UNLIMITED_PRICE_CENTS }, paid)).toBe(false);
     expect(catalogPriceMatches({ ...base, currency: "eur" }, paid)).toBe(false);
     expect(catalogPriceMatches({ ...base, recurring: { interval: "year" } as never }, paid)).toBe(false);
+    expect(catalogPriceMatches({ ...base, recurring: { interval: "month", interval_count: 3, usage_type: "licensed" } as never }, paid)).toBe(false);
+    expect(catalogPriceMatches({ ...base, recurring: { interval: "month", interval_count: 1, usage_type: "metered" } as never }, paid)).toBe(false);
   });
 
   it("names catalog errors for callers", () => {

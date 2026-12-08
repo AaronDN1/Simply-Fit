@@ -23,6 +23,7 @@ export function catalogPriceMatches(
   if (!price.active) return false;
   if (price.unit_amount !== spec.unitAmount) return false;
   if (price.currency !== spec.currency) return false;
-  if (price.recurring?.interval !== spec.interval) return false;
+  if (price.recurring?.interval !== spec.interval || price.recurring.interval_count !== 1) return false;
+  if (price.recurring.usage_type !== "licensed") return false;
   return true;
 }

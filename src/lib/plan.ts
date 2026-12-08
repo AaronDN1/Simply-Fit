@@ -1,8 +1,8 @@
 import type { CardioKind, EnergyBreakdown, Goal, Intake, Plan, PlanCalculation, PlanLevers, Settings } from "./types";
-import { MIN_AGE } from "./legal";
+import { ADULT_AGE, MIN_AGE } from "./legal";
 import { clamp, round } from "./utils";
 import { displayWeight, formatRate, kgToLb, lbToKg } from "./units";
-import { assessNutrition, SUPERVISION_KCAL, warningLine } from "./nutrition-policy";
+import { assessNutrition, bmiOf, SUPERVISION_KCAL, warningLine } from "./nutrition-policy";
 
 /** ~7,700 kcal per kg of body-weight change is the standard planning approximation. */
 export const KCAL_PER_KG = 7700;
@@ -85,7 +85,6 @@ export const MIN_CALORIES = SUPERVISION_KCAL;
 /** Highest calorie target a plan can use. A sanity bound; no screen reaches it. */
 export const MAX_CALORIES = 7000;
 /** Ages under this use the adolescent loss cap and calorie floor. 16 and 17 stay eligible. */
-export const ADULT_AGE = 18;
 
 /**
  * Sedentary estimated calorie needs for ages 16 and 17.
@@ -124,16 +123,21 @@ export function guidelineCalorieFloor(age: number, sex: "female" | "male" | "uns
 
 /**
  * Hard lower limit for a plan at this maintenance estimate.
- * Adults: the 800 kcal supervision line. Choosing less than the 1,200/1,500 warning line is allowed and warns.
- * Ages 16 and 17 cannot go below the guideline floor or a 1 lb/week deficit, whichever is higher.
- * The guideline floor never rises above maintenance: for a very small teen it would force a surplus, which is
- * the opposite of what a fat-loss goal asks for. Such a plan holds at maintenance instead.
+ * Adults stay above the unsupervised intake line. When maintenance itself is lower, hold at maintenance.
+ * Under-18 accounts and profiles below the adult underweight threshold use maintenance as a floor.
  */
-export function calorieFloor(intake: Pick<Intake, "age" | "sex">, maintenance: number) {
+type CalorieFloorProfile = Pick<Intake, "age" | "sex" | "heightCm" | "weightKg" | "goalWeightKg">;
+
+function holdsAtMaintenance(intake: CalorieFloorProfile) {
+  return usesMinorPlanLimits(intake.age)
+    || bmiOf(intake.weightKg, intake.heightCm) < 18.5
+    || (intake.goalWeightKg != null && bmiOf(intake.goalWeightKg, intake.heightCm) < 18.5);
+}
+
+export function calorieFloor(intake: CalorieFloorProfile, maintenance: number) {
+  if (holdsAtMaintenance(intake)) return maintenance;
   const guideline = guidelineCalorieFloor(intake.age, intake.sex);
-  if (!usesMinorPlanLimits(intake.age)) return guideline;
-  const paceFloor = maintenance - (Math.abs(maxRecommendedLossKg(intake.age)) * KCAL_PER_KG) / 7;
-  return Math.max(Math.min(guideline, floor10(maintenance)), paceFloor);
+  return Math.max(guideline, Math.min(warningLine(intake.sex), maintenance));
 }
 
 export function recommendedLossLabel(units: Settings["units"], age = ADULT_AGE) {
@@ -212,9 +216,9 @@ const floor10 = (n: number) => Math.floor(n / 10) * 10;
 
 /**
  * Lowest target a person can pick by hand (calorie slider, typed calories, macro editor).
- * Adults: the 800 kcal supervision line. Ages 16 and 17: the guideline floor or a 1 lb/week deficit.
+ * This guard applies to both automatic plans and manual calorie or macro changes.
  */
-export function minimumCalorieTarget(intake: Pick<Intake, "age" | "sex">, maintenance: number) {
+export function minimumCalorieTarget(intake: CalorieFloorProfile, maintenance: number) {
   // No upper clamp: a 16- or 17-year-old's limit wins over the 7,000 kcal sanity bound.
   return Math.max(MIN_CALORIES, ceil10(calorieFloor(intake, maintenance)));
 }
@@ -239,7 +243,6 @@ type Limit = NonNullable<PlanCalculation["limit"]>;
  */
 function resolveCalorieTarget(intake: Intake, maintenance: number, weeklyRateKg: number, chosen: boolean) {
   const requested = maintenance + (weeklyRateKg * KCAL_PER_KG) / 7;
-  const minor = usesMinorPlanLimits(intake.age);
   const hard = minimumCalorieTarget(intake, maintenance);
   const floor = chosen ? hard : recommendedFloor(intake, maintenance);
   let target = requested;
@@ -251,10 +254,8 @@ function resolveCalorieTarget(intake: Intake, maintenance: number, weeklyRateKg:
   // The floor is applied last so the ceiling can never push a 16- or 17-year-old past their limit.
   if (target < floor) {
     target = floor;
-    if (minor) {
-      const paceFloor = maintenance - (Math.abs(maxRecommendedLossKg(intake.age)) * KCAL_PER_KG) / 7;
-      limit = paceFloor > Math.min(guidelineCalorieFloor(intake.age, intake.sex), floor10(maintenance)) ? "minor-pace" : "minor-guideline";
-    } else if (chosen) limit = "supervision";
+    if (holdsAtMaintenance(intake)) limit = "weight-stability";
+    else if (chosen) limit = "warning-line";
     else limit = macroCaloriesNeeded(intake) > warningLine(intake.sex) ? "macros" : "warning-line";
   }
   target = Number.isFinite(target) ? Math.max(floor, round(target, 10)) : floor;
@@ -296,7 +297,9 @@ export function limitNote(calc: PlanCalculation, target: number, rateKg: number,
     case "supervision":
       return `The pace you chose works out to ${asked}. Eating under ${SUPERVISION_KCAL} calories a day needs a doctor's supervision, and Simply Fit doesn't set plans that low, so the plan is set at ${set}.`;
     case "warning-line":
-      return `The pace you asked for works out to ${asked}, under the ${warningLine(intake.sex).toLocaleString()} calorie line generally advised without supervision. The recommended plan is set at ${set}. You can still choose a faster pace on the My plan screen; it will carry a warning.`;
+      return `The pace you asked for works out to ${asked}. The plan uses ${set} to stay above its calorie floor or hold around maintenance.`;
+    case "weight-stability":
+      return `The pace you asked for works out to ${asked}. This profile is not offered a calorie deficit, so the plan uses ${set}.`;
     case "macros":
       return `The pace you asked for works out to ${asked}. The recommended plan is set at ${set} so protein, fat, and carbs can all stay at healthy minimums. You can still choose a faster pace on the My plan screen; it will carry a warning.`;
     case "ceiling":
@@ -490,7 +493,7 @@ export function buildPlan(intake: Intake, leversIn: PlanLevers, opts: BuildOptio
   else explanation.push(`Eating close to this estimate keeps your weight fairly stable while training drives the changes. Check it against your weight over a few weeks.`);
   if (usesMinorPlanLimits(intake.age)) {
     explanation.push(
-      `Before 18, calories stay at or above ${guidelineCalorieFloor(intake.age, intake.sex).toLocaleString()} (or at your maintenance, if that is lower) and loss stays within ${recommendedLossLabel(units, intake.age)} a week. Those are safety limits, not a medical prescription.`
+      "Before 18, this plan does not recommend a calorie deficit."
     );
   }
   explanation.push(`Protein is set at ${proteinG} g, fat at ${fatG} g, and carbs at ${carbsG} g. Those grams are targets to aim for, not a measure of what your body will do.`);
@@ -546,6 +549,13 @@ export function rebuildPlan(intake: Intake, plan: Plan, units?: Settings["units"
   return applyMacroTargets(intake, rebuilt, { proteinG: plan.proteinG, carbsG: plan.carbsG, fatG: plan.fatG }, units);
 }
 
+/** Show an out-of-policy legacy target at the current floor without overwriting the stored plan on read. */
+export function applyCurrentCalorieFloor(intake: Intake, plan: Plan, units: Settings["units"]) {
+  if (!intake.heightCm || !intake.weightKg || !plan.levers) return plan;
+  const maintenance = maintenanceFrom(energyBreakdown(intake, plan.levers));
+  return plan.calorieTarget < minimumCalorieTarget(intake, maintenance) ? rebuildPlan(intake, plan, units) : plan;
+}
+
 /** Solve for the weekly rate that produces a given calorie target at the current activity levers. */
 export function rateForCalories(intake: Intake, levers: PlanLevers, calories: number) {
   const maintenance = maintenanceFrom(energyBreakdown(intake, levers));
@@ -575,9 +585,7 @@ export function applyMacroTargets(intake: Intake, plan: Plan, macros: MacroTarge
   if (requested < lowest) {
     // Below the lowest plan the macros are topped up with carbs. Protein and fat stay as typed.
     safe.carbsG += (lowest - caloriesForMacros(safe)) / 4;
-    limit = usesMinorPlanLimits(intake.age)
-      ? lowest > ceil10(guidelineCalorieFloor(intake.age, intake.sex)) ? "minor-pace" : "minor-guideline"
-      : "supervision";
+    limit = holdsAtMaintenance(intake) ? "weight-stability" : "warning-line";
   } else if (requested > MAX_CALORIES) {
     const scale = MAX_CALORIES / requested;
     safe.proteinG *= scale;
@@ -585,7 +593,7 @@ export function applyMacroTargets(intake: Intake, plan: Plan, macros: MacroTarge
     safe.fatG *= scale;
     limit = "ceiling";
   }
-  const calorieTarget = clamp(round(caloriesForMacros(safe), 10), lowest, MAX_CALORIES);
+  const calorieTarget = clamp(round(caloriesForMacros(safe), 10), lowest, Math.max(lowest, MAX_CALORIES));
   // The pace is recomputed from the calories that will actually be used.
   const weeklyRateKg = round(((calorieTarget - maintenance) * 7) / KCAL_PER_KG, 0.01);
   const calculation: PlanCalculation = {

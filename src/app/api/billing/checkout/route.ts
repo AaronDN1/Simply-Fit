@@ -3,9 +3,11 @@ import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { billingFailure, createCheckout, createPlanPortal, currentStripeLivemode, findOrCreateCustomer, getStripe, hasLiveSubscription, publicOrigin, assertOwnedCustomer } from "@/lib/stripe-server";
-import { claimCheckout, missingBillingMigration, readBillingAccount, releaseCheckout, saveBillingAccount } from "@/lib/billing-store";
+import { claimCheckout, missingBillingMigration, readBillingAccount, releaseCheckout, saveBillingAccount, serverEntitlements } from "@/lib/billing-store";
 import { checkoutBillingDecision } from "@/lib/billing-safety";
 import { safeInternalPath } from "@/lib/redirect";
+import { ADULT_AGE } from "@/lib/legal";
+import { confirmedBodyAge } from "@/lib/onboarding-body";
 
 export const runtime = "nodejs";
 
@@ -23,9 +25,7 @@ export async function POST(req: Request) {
   if (isCrossSiteWrite(req)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Subscriptions are available on the hosted app." }, { status: 400 });
-  const stripe = getStripe();
-  const mode = currentStripeLivemode();
-  if (!stripe || mode == null) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
+  if (!auth.user) return NextResponse.json({ error: "Sign in before choosing a plan." }, { status: 401 });
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Choose a plan." }, { status: 400 });
@@ -33,17 +33,35 @@ export async function POST(req: Request) {
   const origin = publicOrigin(req.url);
   const next = safeInternalPath(parsed.data.next, "/settings");
 
-  if (!auth.user) return NextResponse.json({ error: "Create an account before choosing a paid plan." }, { status: 401 });
 
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
 
-  const { data, error } = await admin.from("profiles").select("email, display_name").eq("id", auth.user.id).maybeSingle();
-  if (error || !data) return NextResponse.json({ error: "Couldn't read your account." }, { status: 500 });
-
   const token = crypto.randomUUID();
   let claimed = false;
   try {
+    const { data, error } = await admin.from("profiles").select("email, display_name, intake, plan, onboarded_at").eq("id", auth.user.id).maybeSingle();
+    if (error) return NextResponse.json({ error: "Couldn't read your account." }, { status: 503 });
+    if (parsed.data.plan !== "free") {
+      const age = confirmedBodyAge(data?.intake);
+      if (!data?.onboarded_at || !data.plan || age === null) {
+        return NextResponse.json({ error: "Confirm your age and complete your plan before subscribing.", needsOnboarding: true }, { status: 409 });
+      }
+      if (age < ADULT_AGE) {
+        return NextResponse.json({ error: `Paid subscriptions are available from age ${ADULT_AGE}. You can use your plan on Free.` }, { status: 403 });
+      }
+      const access = await serverEntitlements(admin, auth.user.id);
+      if (access.disabled) return NextResponse.json({ error: "This account is disabled." }, { status: 403 });
+      if (access.legal.state !== "accepted") {
+        return NextResponse.json({ error: "Review the current agreements before subscribing.", needsOnboarding: true }, { status: 409 });
+      }
+    }
+    const stripe = getStripe();
+    const mode = currentStripeLivemode();
+    if (!stripe || mode == null) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
+    if (parsed.data.plan !== "free" && mode && process.env.ENABLE_LIVE_BILLING !== "true") {
+      return NextResponse.json({ error: "New paid subscriptions aren't open yet. You can keep using Free." }, { status: 503 });
+    }
     try {
       claimed = await claimCheckout(admin, auth.user.id, token);
     } catch (claimError) {
@@ -91,8 +109,8 @@ export async function POST(req: Request) {
     if (parsed.data.plan === "free") return NextResponse.json({ error: "Choose a plan." }, { status: 400 });
     const customerId = decision.customerId ?? await findOrCreateCustomer({
       userId: auth.user.id,
-      email: (data.email as string) || auth.user.email,
-      name: data.display_name as string,
+      email: (data?.email as string | undefined) || auth.user.email,
+      name: data?.display_name as string | undefined,
       idempotencyKey: `sf_customer_${token}`,
     });
     if (account.stripeLivemode == null) await saveBillingAccount(admin, auth.user.id, { stripeLivemode: mode });

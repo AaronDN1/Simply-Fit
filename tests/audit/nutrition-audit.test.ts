@@ -276,23 +276,19 @@ describe("adult calorie policy: calculate exactly, limit in the open", () => {
     expect(planText(plan)).toMatch(/works out to/);
   });
 
-  it("a chosen plan may sit between 800 and the warning line, with a warning that names the line", () => {
+  it("a chosen plan respects the unsupervised intake floor", () => {
     const levers = { ...asked, weeklyRateKg: -0.3 };
     const plan = buildPlan(small, levers, { chosen: true });
-    const maintenance = maintenanceFrom(energyBreakdown(small, levers));
-    const expected = Math.round((maintenance - (0.3 * KCAL_PER_KG) / 7) / 10) * 10;
-    expect(plan.calorieTarget).toBe(expected);
-    expect(plan.calorieTarget).toBeGreaterThanOrEqual(800);
-    expect(plan.calorieTarget).toBeLessThan(1200);
-    expect(plan.calculation?.limit).toBeNull();
-    expect(assessNutrition(small, plan, LB).some((f) => f.id === "below-warning-line")).toBe(true);
+    expect(plan.calorieTarget).toBe(1200);
+    expect(plan.calculation?.requestedCalories).toBeLessThan(plan.calorieTarget);
+    expect(plan.calculation?.limit).toBe("warning-line");
   });
 
   it("a request under 800 kcal is never set as a plan; the calculation is shown with a supervision message", () => {
     const plan = buildPlan(small, asked, { chosen: true });
-    expect(plan.calorieTarget).toBe(800);
+    expect(plan.calorieTarget).toBe(1200);
     expect(plan.calculation?.requestedCalories).toBeLessThan(800);
-    expect(plan.calculation?.limit).toBe("supervision");
+    expect(plan.calculation?.limit).toBe("warning-line");
     expect(plan.levers.weeklyRateKg).toBeGreaterThan(asked.weeklyRateKg);
     const flags = assessNutrition(small, plan, LB);
     expect(flags.find((f) => f.id === "supervision-calculation")?.level).toBe("strong");
@@ -379,11 +375,12 @@ describe("warnings", () => {
     return { plan, flags: assessNutrition(i, plan, LB) };
   };
 
-  it("an underweight adult choosing fat loss gets a warning, and fat loss stays available", () => {
+  it("an underweight adult choosing fat loss gets a warning and no deficit", () => {
     const body = intake({ sex: "female", heightCm: 170, weightKg: 48, age: 28 });
     const { plan, flags } = flagsFor(body, -0.2);
     expect(flags.find((f) => f.id === "bmi-low")?.level).toBe("strong");
-    expect(plan.levers.weeklyRateKg).toBeLessThan(0);
+    expect(plan.levers.weeklyRateKg).toBeGreaterThanOrEqual(0);
+    expect(plan.calculation?.limit).toBe("weight-stability");
   });
 
   it("a goal weight under a BMI of 18.5 warns", () => {

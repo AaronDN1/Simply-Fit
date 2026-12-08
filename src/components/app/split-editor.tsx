@@ -22,9 +22,10 @@ export function SplitEditor() {
   const { data, updateProfile } = useStore();
   const toast = useToast();
   const intake = data.profile.intake!;
+  const liftingDays = data.profile.plan!.levers.liftingDays;
   const saved = useMemo(
-    () => data.profile.split ?? recommendedSplit(intake, data.profile.plan!.levers.liftingDays),
-    [data.profile.split, intake, data.profile.plan?.levers.liftingDays]
+    () => data.profile.split ?? recommendedSplit(intake, liftingDays),
+    [data.profile.split, intake, liftingDays]
   );
   const [split, setSplit] = useState<Split>(saved);
   const todayScheduled = dayForDate(saved, todayISO());

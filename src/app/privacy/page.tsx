@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LegalDocument, LegalSection, SupportEmail } from "@/components/legal/document";
+import { ADULT_AGE, MAX_AGE, MIN_AGE } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Privacy policy" };
 
@@ -21,16 +22,15 @@ export default function PrivacyPage() {
         </p>
         <p>Logs you add: meals, workouts, cardio, steps, sleep, weight, and a short recovery check-in.</p>
         <p>
-          When cloud AI is on, the text, photos, and voice notes you submit for a meal estimate or a workout draft are sent to OpenAI, along with your diet preferences and allergies. When cloud AI is off, those requests stay with the built-in estimator and are not sent to OpenAI.
+          When you request an AI meal estimate or workout draft in the hosted app, Simply Fit sends your request and attachments to OpenAI. Meal estimates can include the diet preferences and allergies on your profile. Workout drafts can include your age, goals, equipment, experience, and training preferences. You can use manual food and workout logging without submitting an AI request.
         </p>
       </LegalSection>
       <LegalSection title="How we use it">
         <p>We use this information to build and show your plan, keep your log, estimate meals, draft workouts, and remember your settings. We do not sell personal information, and the app does not run advertising or product-analytics cookies.</p>
-        <p>The privacy switch in Settings controls cloud AI only. It does not turn off storage of the meals, workouts, and body details you save in Simply Fit.</p>
       </LegalSection>
       <LegalSection title="Who else processes it">
         <p>
-          Supabase stores your account and data and provides sign-in. OpenAI processes meal and workout requests when cloud AI is on, to generate the reply. Google processes sign-in if you choose Google. Stripe processes subscription payments: card details are entered on Stripe's pages, and Simply Fit keeps the Stripe customer id, subscription id, plan, and payment status. Vercel hosts the app and receives the requests required to run it, including the IP address and the page address. Each company handles that data under its own terms. We use OpenAI through its API to answer your request, not to build Simply Fit's own training set.
+          Supabase stores your account and data and provides sign-in. OpenAI processes the AI meal and workout requests you choose to send. Google processes sign-in if you choose Google. Stripe processes subscription payments: card details are entered on Stripe's pages, and Simply Fit keeps the Stripe customer id, subscription id, plan, and payment status. Vercel hosts the app and receives the requests required to run it, including the IP address and the page address. Each company handles that data under its own terms. We use OpenAI through its API to answer your request, not to build Simply Fit's own training set.
         </p>
       </LegalSection>
       <LegalSection title="How long we keep it">
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
       <LegalSection title="Age">
-        <p>Simply Fit is for people 16 and older. The app will not save a plan or health logs for an age under 16. Do not create an account or enter health information for a child.</p>
+        <p>Personalized plans are available for people ages {MIN_AGE} through {MAX_AGE}. Paid subscriptions and hosted AI features are available from age {ADULT_AGE}. Do not create an account or enter health information for a child.</p>
       </LegalSection>
       <LegalSection title="Security">
         <p>

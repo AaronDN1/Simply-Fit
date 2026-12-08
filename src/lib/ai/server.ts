@@ -4,7 +4,7 @@ import OpenAI from "openai";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { consumePlanUsage, readBillingAccount, refundPlanUsage, serverEntitlements, type UsageItem } from "@/lib/billing-store";
 import { decodeAttachment } from "@/lib/ai-attachment-check";
-import { isEligibleAge } from "@/lib/legal";
+import { reserveProviderCall } from "@/lib/ai/provider-budget";
 import { limitsFor, usagePeriod } from "@/lib/plan-limits";
 import { safeError } from "@/lib/safe-log";
 
@@ -12,7 +12,7 @@ let client: OpenAI | null = null;
 
 export function getOpenAI() {
   if (!process.env.OPENAI_API_KEY) return null;
-  if (!client) client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 55_000, maxRetries: 1 });
+  if (!client) client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 25_000, maxRetries: 0 });
   return client;
 }
 
@@ -38,8 +38,11 @@ export function modelOptions({ maxTokens, temperature }: { maxTokens: number; te
 }
 
 /** Reads the assistant text. Retries once without reasoning if the model spent the whole budget thinking. */
-export async function completionText(openai: OpenAI, body: Record<string, unknown>) {
-  const run = (extra?: Record<string, unknown>) => openai.chat.completions.create({ ...body, ...extra } as never);
+export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal?: AbortSignal) {
+  const run = async (extra?: Record<string, unknown>) => {
+    await reserveProviderCall(signal);
+    return openai.chat.completions.create({ ...body, ...extra, store: false } as never, { signal });
+  };
   let completion = await run();
   let content = completion.choices[0]?.message?.content?.trim();
   if (!content && body.reasoning_effort && body.reasoning_effort !== "none") {
@@ -95,8 +98,8 @@ export async function resolveCloudAi(opts: {
 
   const profile = await loadOwnAiProfile(opts.req, opts.userId);
   if (!profile) return { mode: "error", status: 503, error: "AI is unavailable until your profile can be read. Please try again." };
-  if (!profile.onboardedAt || !isEligibleAge(profile.age)) {
-    return { mode: "error", status: 403, error: "Finish onboarding before using cloud AI." };
+  if (!profile.onboardedAt || !profile.confirmedAdult) {
+    return { mode: "error", status: 403, error: "Confirm your age and body details in Settings before using cloud AI. AI is available for adults." };
   }
   const admin = getSupabaseAdmin();
   if (!admin) return { mode: "error", status: 503, error: "AI is unavailable until server rate limiting is configured." };
@@ -184,7 +187,8 @@ function decodeDataUrl(dataUrl: string) {
 export async function prepareAiAttachments(
   openai: OpenAI,
   attachments: AiAttachment[] | undefined,
-  imageDetail: "low" | "high" | "auto" = "auto"
+  imageDetail: "low" | "high" | "auto" = "auto",
+  signal?: AbortSignal,
 ) {
   const images: { type: "image_url"; image_url: { url: string; detail: "low" | "high" | "auto" } }[] = [];
   const transcripts: string[] = [];
@@ -195,7 +199,8 @@ export async function prepareAiAttachments(
     }
     const { mime, buffer } = decodeDataUrl(attachment.dataUrl);
     const file = new File([new Uint8Array(buffer)], attachment.name || "voice-note.webm", { type: mime });
-    const transcript = await openai.audio.transcriptions.create({ file, model: "gpt-4o-mini-transcribe" });
+    await reserveProviderCall(signal);
+    const transcript = await openai.audio.transcriptions.create({ file, model: "gpt-4o-mini-transcribe" }, { signal });
     if (transcript.text.trim()) transcripts.push(transcript.text.trim());
   }
   return { images, transcripts };

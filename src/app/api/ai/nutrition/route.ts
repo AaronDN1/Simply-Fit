@@ -6,6 +6,7 @@ import { signingReady, signState, signTurn, verifyState, verifyTurn, type Signed
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
 import { checkAttachment } from "@/lib/ai-attachment-check";
+import { ProviderBudgetUnavailable } from "@/lib/ai/provider-budget";
 import { applyOps, MEAL_LIMITS, validateMeal, type MealItem, type MealOp, type MealSlot } from "@/lib/meal-state";
 import { safeError } from "@/lib/safe-log";
 
@@ -13,6 +14,7 @@ const SLOTS = ["breakfast", "lunch", "dinner", "snack"] as const;
 const STATUSES = ["needs_info", "ready", "unknown", "not_food"] as const;
 
 /** Output budget per request. A meal reply is a few hundred tokens; 8,000 only let a bad reply cost more. */
+export const maxDuration = 60;
 const MAX_OUTPUT_TOKENS = 3000;
 
 const MealItemSchema = z.object({
@@ -215,7 +217,8 @@ export async function POST(req: Request) {
     claimed && verifyState(userId, claimed, mealState?.sig) ? claimed : { items: [], meal: null, mealName: "" };
 
   try {
-    const prepared = await prepareAiAttachments(openai, attachments, "low");
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
+    const prepared = await prepareAiAttachments(openai, attachments, "low", signal);
     const avoid = decision.allergies.trim();
     const system = [
       SYSTEM,
@@ -246,7 +249,7 @@ export async function POST(req: Request) {
         ...modelOptions({ maxTokens: MAX_OUTPUT_TOKENS, temperature: 0.2 }),
         messages: [{ role: "system", content: system }, ...turns],
         response_format: { type: "json_schema", json_schema: { name: "meal_estimate", strict: true, schema: SCHEMA as unknown as Record<string, unknown> } },
-      });
+      }, signal);
 
     const attempt = (raw: string): Attempt => {
       let json: unknown;
@@ -306,6 +309,7 @@ export async function POST(req: Request) {
     const status: Status = outcome.ok ? outcome.status : "unknown";
     const stateSig = signState(userId, nextState);
     const replySig = signTurn(userId, reply);
+    if (!outcome.ok || !stateSig || !replySig) await refundCloudAi(admin, userId, decision.charged);
     if (!stateSig || !replySig) return NextResponse.json({ error: "AI is unavailable right now." }, { status: 503 });
 
     return NextResponse.json({
@@ -321,6 +325,7 @@ export async function POST(req: Request) {
   } catch (error) {
     // The provider or the attachment step failed, so the person gets nothing back. Give the usage back.
     await refundCloudAi(admin, userId, decision.charged);
+    if (error instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: error.message }, { status: 503 });
     safeError("nutrition", error);
     return NextResponse.json({ error: aiFailureMessage(error, "estimate") }, { status: 502 });
   }

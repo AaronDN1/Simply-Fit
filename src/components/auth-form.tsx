@@ -32,7 +32,9 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
   const next = safeInternalPath(params.get("next"), "/today");
   const requestedPlan = params.get("plan");
   const paidPlan: PaidPlan | null = requestedPlan === "paid" || requestedPlan === "unlimited" ? requestedPlan : null;
-  const afterAccount = paidPlan ? `/billing/continue?plan=${paidPlan}` : mode === "signup" ? "/onboarding" : next;
+  const afterAccount = mode === "signup"
+    ? paidPlan ? `/onboarding?plan=${paidPlan}` : "/onboarding"
+    : paidPlan ? `/billing/continue?plan=${paidPlan}` : next;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -96,7 +98,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
         <h1 className="font-display text-[34px] leading-tight">Check your inbox</h1>
         <p className="mt-2 text-[15px] text-muted">
           We sent a confirmation link to <span className="text-ink">{email}</span>. Open it on this device
-          {paidPlan ? ", and checkout for your plan opens next." : " to start building your plan."}
+          {" to start building your plan."}
         </p>
       </motion.div>
     );

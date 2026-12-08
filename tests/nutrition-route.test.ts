@@ -181,7 +181,7 @@ describe("nutrition route: validation and repair", () => {
     expect(json.state.items).toEqual([]);
     expect(json.reply).toMatch(/produce a reliable estimate/);
     expect(mocks.completionText).toHaveBeenCalledTimes(2);
-    expect(mocks.refundCloudAi).not.toHaveBeenCalled();
+    expect(mocks.refundCloudAi).toHaveBeenCalledOnce();
   });
 
   it("rejects a reply that is not valid JSON and then repairs", async () => {

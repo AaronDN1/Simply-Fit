@@ -146,7 +146,7 @@ export default function AdminPage() {
       const refreshed = await loadAdminDirectory(mode, debounced, 0);
       setOffset(0);
       setDirectory(refreshed);
-      toast("Account updated");
+      toast(next?.warning ?? "Account updated", next?.warning ? "error" : "success");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't update that account.", "error");
     } finally {

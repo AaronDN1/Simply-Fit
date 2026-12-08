@@ -12,7 +12,7 @@ export interface DataAdapter {
   deleteFood(id: string): Promise<void>;
   upsertCardio(entry: CardioEntry): Promise<void>;
   deleteCardio(id: string): Promise<void>;
-  upsertDaily(log: DailyLog): Promise<void>;
+  upsertDaily(log: DailyLog, patch: Partial<Omit<DailyLog, "date">>): Promise<void>;
   upsertWorkout(log: WorkoutLog): Promise<void>;
   deleteWorkout(id: string): Promise<void>;
   /** Removes all tracked data but keeps the account. */

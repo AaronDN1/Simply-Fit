@@ -1,6 +1,7 @@
 // Provisions a confirmed local user and runs the hosted Playwright project.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
 
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 let status;
@@ -19,19 +20,13 @@ if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) {
 }
 
 const service = createClient(url, status.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const email = `e2e-${Date.now()}@example.test`;
-const password = "local-e2e-password-1";
+const email = `e2e-${randomUUID()}@example.test`;
+const password = randomUUID();
 const created = await service.auth.admin.createUser({ email, password, email_confirm: true });
 if (created.error || !created.data.user) {
   console.error(created.error?.message ?? "createUser failed");
   process.exit(1);
 }
-
-const onboarded = await service
-  .from("profiles")
-  .update({ intake: { age: 30 }, onboarded_at: new Date().toISOString() })
-  .eq("id", created.data.user.id);
-if (onboarded.error) console.warn("profile onboard warning:", onboarded.error.message);
 
 const port = process.env.PLAYWRIGHT_PORT ?? "3110";
 const env = {
@@ -42,13 +37,24 @@ const env = {
   E2E_EMAIL: email,
   E2E_PASSWORD: password,
   PLAYWRIGHT_PORT: port,
+  PLAYWRIGHT_BASE_URL: `http://127.0.0.1:${port}`,
+  PLAYWRIGHT_PRODUCTION_BUILD: "1",
+  PLAYWRIGHT_DEMO: "",
+  PLAYWRIGHT_SKIP_SERVER: "",
 };
 
-console.log(`Hosted e2e user ${email} (id ${created.data.user.id})`);
-
-const result = spawnSync(npx, ["playwright", "test", "--project=hosted", "--project=api"], {
-  stdio: "inherit",
-  shell: process.platform === "win32",
-  env,
-});
-process.exit(result.status ?? 1);
+try {
+  const result = spawnSync(npx, ["playwright", "test", "--project=hosted", "--project=api"], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env,
+  });
+  process.exitCode = result.status ?? 1;
+} finally {
+  const removed = await service.auth.admin.deleteUser(created.data.user.id);
+  // The account-deletion journey may already have removed this fixture.
+  if (removed.error && removed.error.status !== 404) {
+    console.error("Could not clean up the local browser-test account.");
+    process.exitCode = 1;
+  }
+}

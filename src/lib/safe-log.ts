@@ -1,5 +1,6 @@
 import "server-only";
 
+import { after } from "next/server";
 import { sendErrorAlertEmail } from "./mail";
 
 const SECRET = /(?:sk|rk)_(?:live|test)_[\w*]*|whsec_[\w*]*/gi;
@@ -11,19 +12,28 @@ export function redact(value: string) {
 }
 
 export function safeError(scope: string, error: unknown) {
-  const name = error instanceof Error ? error.name : "Error";
-  const status = typeof error === "object" && error && "status" in error ? String((error as { status?: unknown }).status ?? "") : "";
-  const raw = error instanceof Error ? error.message : "";
-  const message = raw.length > 180 || /data:|base64|sk_|rk_|whsec_/i.test(raw) ? "" : redact(raw);
-  const line = [name, status, message].filter(Boolean).join(" ").slice(0, 200);
+  const info = typeof error === "object" && error !== null ? error as { code?: unknown; status?: unknown } : {};
+  const status = typeof info.status === "number" && Number.isInteger(info.status) ? info.status : "";
+  const code = typeof info.code === "string" && /^[a-z0-9_]{1,48}$/i.test(info.code) ? info.code : "";
+  // Error messages can echo prompts, account details or vendor secrets. Only send structured codes.
+  const line = ["Error", status, code].filter(Boolean).join(" ");
   console.error(`[${scope}]`, line);
-  void sendErrorAlertEmail(scope, line).catch(() => undefined);
   const hook = process.env.ERROR_ALERT_WEBHOOK;
-  if (hook?.startsWith("https://")) {
-    void fetch(hook, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ scope, line }),
-    }).catch(() => undefined);
-  }
+  const email = Boolean(process.env.ERROR_ALERT_EMAIL);
+  if (!email && !hook?.startsWith("https://")) return;
+  after(async () => {
+    const tasks = [];
+    if (email) tasks.push(sendErrorAlertEmail(scope, line));
+    if (hook?.startsWith("https://")) {
+      tasks.push(fetch(hook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope, line }),
+        signal: AbortSignal.timeout(4_000),
+      }).then((response) => { if (!response.ok) throw new Error("Alert delivery failed"); }));
+    }
+    if ((await Promise.allSettled(tasks)).some((result) => result.status === "rejected")) {
+      console.error("[alerts] delivery failed", scope);
+    }
+  });
 }

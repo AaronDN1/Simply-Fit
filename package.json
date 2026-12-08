@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:db": "node scripts/test-db.mjs",
-    "test:e2e": "playwright test --project=api --project=desktop-chrome --project=mobile-chrome",
+    "test:e2e": "playwright test --project=api --project=desktop-chrome --project=mobile-chrome --project=mobile-webkit",
     "test:e2e:hosted": "node scripts/e2e-hosted.mjs",
     "test:e2e:production": "node scripts/e2e-production.mjs",
     "lint": "eslint ."
@@ -30,7 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.51.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",

@@ -14,6 +14,13 @@ test.describe("public API smoke", () => {
     expect(typeof body.terms === "string" || body.terms === null).toBe(true);
     expect(typeof body.privacy === "string" || body.privacy === null).toBe(true);
   });
+
+  test("public metadata is discoverable and native health import is closed", async ({ request }) => {
+    expect((await request.get("/sitemap.xml")).status()).toBe(200);
+    expect((await request.get("/robots.txt")).status()).toBe(200);
+    expect((await request.get("/icon.svg")).status()).toBe(200);
+    expect((await request.post("/api/health/ingest", { data: { platform: "apple_health" } })).status()).toBe(503);
+  });
 });
 
 test.describe("adversarial API", () => {

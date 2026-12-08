@@ -11,7 +11,7 @@ export default function MedicalPage() {
     >
       <LegalSection title="Not a clinician">
         <p>
-          Nothing in Simply Fit diagnoses, treats, cures, or prevents any disease. Targets for calories, protein, steps, cardio, and sleep are planning estimates based on the answers you give. They are not a prescription. Ages 16 and 17 stay eligible. For those ages the plan will not set a loss faster than 1 lb a week, and it will not set calories below the sedentary estimate for that age and sex in the Dietary Guidelines for Americans.
+          Nothing in Simply Fit diagnoses, treats, cures, or prevents any disease. Targets for calories, protein, steps, cardio, and sleep are planning estimates based on the answers you give. They are not a prescription. For ages 16 and 17, the plan sets calorie targets at or above estimated maintenance.
         </p>
         <p>
           Talk with a qualified professional before changing how you eat or train if you are pregnant, managing a medical condition, taking medication, or have a history of disordered eating. If you think you might have an eating disorder, get help from a clinician rather than using a calorie target.

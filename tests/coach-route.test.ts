@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getRequestUser: vi.fn(),
   loadOwnAiProfile: vi.fn(),
   modelOptions: vi.fn(),
+  refundCloudAi: vi.fn(),
 }));
 
 vi.mock("@/lib/ai/server", () => ({
@@ -22,11 +23,13 @@ vi.mock("@/lib/ai/server", () => ({
   modelOptions: mocks.modelOptions,
   prepareAiAttachments: mocks.prepareAiAttachments,
   resolveCloudAi: mocks.resolveCloudAi,
+  refundCloudAi: mocks.refundCloudAi,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
   getRequestUser: mocks.getRequestUser,
   loadOwnAiProfile: mocks.loadOwnAiProfile,
+  getSupabaseAdmin: () => ({}),
 }));
 
 import { POST } from "@/app/api/ai/coach/route";

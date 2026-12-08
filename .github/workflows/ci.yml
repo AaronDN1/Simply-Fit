@@ -19,9 +19,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npx playwright install chromium --with-deps
+      - run: npx playwright install chromium webkit --with-deps
       - run: npm run test:e2e
-      - run: npm run build
+      - run: npm run test:e2e -- --grep "explore sample data"
         env:
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: public-anon-key
+          PLAYWRIGHT_DEMO: "1"
+      - run: npx supabase start
+      - run: npm run test:db
+      - run: npm run test:e2e:hosted
+      - run: npx supabase stop
+        if: always()
