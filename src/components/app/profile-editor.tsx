@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PencilLine } from "lucide-react";
+import { PencilLine, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass, Input, Segmented, UnitInput } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
@@ -13,7 +13,7 @@ import { recalculatePlanForIntake } from "@/lib/plan";
 import { ProfileConflictError } from "@/lib/profile-save";
 import { useStore } from "@/lib/store";
 import type { ActivityLevel, EquipmentAccess, Experience, Goal, Intake, Sex, TrainingStyle } from "@/lib/types";
-import { cmToFtIn, displayWeight, ftInToCm, inputWeightToKg } from "@/lib/units";
+import { cmToFtIn, displayWeight, formatHeight, formatWeight, ftInToCm, inputWeightToKg } from "@/lib/units";
 import { round } from "@/lib/utils";
 
 const GOALS: { value: Goal; label: string }[] = [
@@ -140,12 +140,22 @@ export function ProfileEditor() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {profile.displayName && <p className="min-w-0 break-words text-sm font-medium text-ink">{profile.displayName}</p>}
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong" aria-hidden="true">
+            <UserRound className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="break-words text-sm font-semibold text-ink">{profile.displayName || "Personal details"}</p>
+            <p className="mt-0.5 text-[13px] text-muted">
+              {intake.age} years old · {formatHeight(intake.heightCm, units)} · {formatWeight(intake.weightKg, units)}
+            </p>
+          </div>
+        </div>
         <Button type="button" variant="secondary" aria-haspopup="dialog" onClick={openEditor}>
           <PencilLine className="size-4" /> Update profile
         </Button>
       </div>
-      <Sheet open={draft !== null} onClose={closeEditor} title="Update profile" wide className="flex flex-col overflow-hidden">
+      <Sheet open={draft !== null} onClose={closeEditor} title="Update profile" className="flex flex-col overflow-hidden sm:max-w-4xl">
         {draft && (
           <form className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
