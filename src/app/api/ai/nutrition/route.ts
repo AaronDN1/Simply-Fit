@@ -218,7 +218,7 @@ export async function POST(req: Request) {
 
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
-    const prepared = await prepareAiAttachments(openai, attachments, "low", signal);
+    const prepared = await prepareAiAttachments(openai, attachments, "low", signal, decision.reserve);
     const avoid = decision.allergies.trim();
     const system = [
       SYSTEM,
@@ -249,7 +249,7 @@ export async function POST(req: Request) {
         ...modelOptions({ maxTokens: MAX_OUTPUT_TOKENS, temperature: 0.2 }),
         messages: [{ role: "system", content: system }, ...turns],
         response_format: { type: "json_schema", json_schema: { name: "meal_estimate", strict: true, schema: SCHEMA as unknown as Record<string, unknown> } },
-      }, signal);
+      }, signal, decision.reserve);
 
     const attempt = (raw: string): Attempt => {
       let json: unknown;
@@ -325,7 +325,7 @@ export async function POST(req: Request) {
   } catch (error) {
     // The provider or the attachment step failed, so the person gets nothing back. Give the usage back.
     await refundCloudAi(admin, userId, decision.charged);
-    if (error instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: error.message }, { status: 503 });
+    if (error instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: error.message }, { status: error.status });
     safeError("nutrition", error);
     return NextResponse.json({ error: aiFailureMessage(error, "estimate") }, { status: 502 });
   }

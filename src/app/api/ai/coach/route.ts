@@ -202,7 +202,7 @@ export async function POST(req: Request) {
 
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
-    const prepared = await prepareAiAttachments(openai, attachments, "high", signal);
+    const prepared = await prepareAiAttachments(openai, attachments, "high", signal, decision.reserve);
     const library = EXERCISES.map((e) => e.name).join(", ");
     const requestContent = [
       { type: "text", text: `Profile: ${age !== null ? `age ${age}, ` : ""}goal ${profile.goal}, experience ${profile.experience}, equipment ${profile.equipment}, style ${profile.trainingStyle}, currently ${profile.liftingDays} days/week, ~${profile.sessionMinutes} min sessions.
@@ -229,7 +229,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
           content: requestContent,
         },
       ],
-    }, signal);
+    }, signal, decision.reserve);
     const result = AiSplit.parse(JSON.parse(raw));
     const split: Split = {
       id: crypto.randomUUID(),
@@ -264,7 +264,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
     return NextResponse.json({ reply: result.reply, split: tidy, warnings: checkSplit(tidy, context), engine: "openai" });
   } catch (e) {
     await refundCloudAi(admin, auth.user.id, decision.charged);
-    if (e instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: e.message }, { status: 503 });
+    if (e instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: e.message }, { status: e.status });
     safeError("coach", e);
     return NextResponse.json({ error: aiFailureMessage(e, "plan") }, { status: 502 });
   }

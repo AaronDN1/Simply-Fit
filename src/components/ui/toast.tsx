@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, CircleAlert } from "lucide-react";
+import { Check, CircleAlert, X } from "lucide-react";
 
 interface Toast {
   id: number;
@@ -21,13 +21,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setViewports((current) => [...current, target]);
     return () => setViewports((current) => current.filter((item) => item !== target));
   }, []);
+  const dismiss = useCallback((id: number) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
   const push = useCallback((message: string, tone: Toast["tone"] = "success") => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, message, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
-  }, []);
+    setToasts((current) => [...current.filter((toast) => toast.message !== message), { id, message, tone }].slice(-3));
+    if (tone === "success") setTimeout(() => dismiss(id), 5000);
+  }, [dismiss]);
   const viewport = (
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
@@ -41,7 +44,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <span className={`grid size-5 place-items-center rounded-full ${t.tone === "success" ? "bg-accent text-on-accent" : "bg-clay text-on-clay"}`}>
                 {t.tone === "success" ? <Check className="size-3" strokeWidth={3} /> : <CircleAlert className="size-3" strokeWidth={3} />}
               </span>
-              {t.message}
+              <span role={t.tone === "error" ? "alert" : "status"}>{t.message}</span>
+              {t.tone === "error" && (
+                <button type="button" aria-label="Dismiss error" className="grid size-8 shrink-0 place-items-center rounded-full hover:bg-white/15" onClick={() => dismiss(t.id)}>
+                  <X className="size-4" aria-hidden />
+                </button>
+              )}
             </motion.div>
           ))}
         </AnimatePresence>

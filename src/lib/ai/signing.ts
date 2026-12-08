@@ -7,8 +7,7 @@ import type { MealItem, MealSlot } from "@/lib/meal-state";
  * different account, or a made-up turn fails the check, and that part of the history is dropped.
  *
  * Each signature covers a domain label and the user id, so a state cannot be replayed as a reply, and neither can
- * be used by another account. The key is AI_STATE_SECRET when set, otherwise the service role key, which the
- * server already holds. Setting AI_STATE_SECRET separately is recommended so the two can be rotated apart.
+ * be used by another account. AI_STATE_SECRET can be rotated independently of database administration.
  */
 
 export interface SignedState {
@@ -18,7 +17,7 @@ export interface SignedState {
 }
 
 function secret() {
-  return process.env.AI_STATE_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+  return process.env.AI_STATE_SECRET?.trim() || null;
 }
 
 export function signingReady() {

@@ -72,12 +72,10 @@ function loadSetup(sb: SupabaseClient, replace = false) {
 }
 
 function QrCode({ value }: { value: string }) {
-  if (value.startsWith("data:image")) {
-    return <img src={value} alt="Scan this QR code with an authenticator app" className="h-40 w-40" />;
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("<svg") || /<script/i.test(trimmed)) return null;
-  return <div className="[&_svg]:h-40 [&_svg]:w-40" dangerouslySetInnerHTML={{ __html: trimmed }} />;
+  // The Auth SDK prefixes its raw SVG with this data URL header. Image rendering keeps SVG out of the page DOM.
+  const svg = value.replace(/^data:image\/svg\+xml;utf-8,/i, "").trim();
+  if (!/^<svg[\s>]/.test(svg)) return null;
+  return <img src={`data:image/svg+xml,${encodeURIComponent(svg)}`} alt="Scan this QR code with an authenticator app" className="h-40 w-40" />;
 }
 
 /** Enrolls or confirms a TOTP factor so the admin session reaches authenticator level aal2. */

@@ -12,6 +12,7 @@ export function SubscriptionPanel() {
   const toast = useToast();
   const announced = useRef(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const tier = accountTier(data.profile.settings.access?.plan);
   const billing = readBilling(data.profile.settings);
   const offer = planOffer(tier);
@@ -25,7 +26,7 @@ export function SubscriptionPanel() {
     if (!flag) return;
     announced.current = true;
     if (flag === "success" || flag === "updated") {
-      toast(flag === "success" ? "Payment received. Your plan updates as soon as Stripe confirms it." : "Stripe confirmed the change. Your plan is updating.");
+      toast(flag === "success" ? "Checking your payment with Stripe. Your plan updates after confirmation." : "Checking your subscription with Stripe.");
       void reload();
       const timers = [1500, 3500, 7000].map((delay) => window.setTimeout(() => void reload(), delay));
       return () => timers.forEach((timer) => window.clearTimeout(timer));
@@ -33,22 +34,24 @@ export function SubscriptionPanel() {
   }, [reload, toast]);
 
   async function portal() {
+    setError(null);
     setBusy("portal");
     try {
       await openBillingPortal();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't open the billing portal.", "error");
+      setError(e instanceof Error ? e.message : "Couldn't open the billing portal.");
       setBusy(null);
     }
   }
 
   async function choose(plan: AccountTier) {
     if (plan === tier) return;
+    setError(null);
     setBusy(plan);
     try {
       await startPlan(plan, "/settings");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't open billing.", "error");
+      setError(e instanceof Error ? e.message : "Couldn't open billing.");
       setBusy(null);
     }
   }
@@ -74,6 +77,7 @@ export function SubscriptionPanel() {
         {billing.fraudWarning && <p className="mt-2 text-[13px] text-clay">Stripe flagged a recent charge. Write to support if that wasn't you.</p>}
         {mode === "demo" && <p className="mt-2 text-[13px] text-muted">This browser demo can't charge a card. Subscriptions run on the hosted app.</p>}
       </div>
+      {error && <p role="alert" className="rounded-xl bg-clay-soft px-3.5 py-2.5 text-sm text-clay">{error}</p>}
       <PlanCards current={tier} subscriber={Boolean(billing.customerId) && !["canceled", "none", "incomplete", "unpaid"].includes(billing.status)} busy={busy} onChoose={choose} />
       <BillingAssurance />
       {billing.customerId && (

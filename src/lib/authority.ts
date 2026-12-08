@@ -18,6 +18,7 @@ export interface BillingAccountRecord {
   refunded: boolean;
   fraudWarning: boolean;
   stripeLivemode: boolean | null;
+  deletionState: "closing_billing" | "billing_closed" | null;
 }
 
 export interface StoredConsent {
@@ -66,6 +67,7 @@ export function mapBillingAccount(row: Record<string, unknown> | null | undefine
     refunded: Boolean(row.refunded),
     fraudWarning: Boolean(row.fraud_warning),
     stripeLivemode: asLivemode(row.stripe_livemode),
+    deletionState: row.deletion_state === "closing_billing" || row.deletion_state === "billing_closed" ? row.deletion_state : null,
   };
 }
 

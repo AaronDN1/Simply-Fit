@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth";
 import { accountTier, PLAN_OFFERS, formatPlanPrice, type AccountTier, type PaidPlan } from "@/lib/billing";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { useLaunchFeatures } from "@/components/providers";
 
 export function useViewerPlan() {
   const [state, setState] = useState<{ ready: boolean; signedIn: boolean; tier: AccountTier | null; subscriber: boolean }>({
@@ -57,10 +58,12 @@ export function PlanCards({
   onChoose: (plan: AccountTier) => void;
 }) {
   const marketing = layout === "marketing";
+  const { paidCheckout } = useLaunchFeatures();
   return (
     <div className={cn("grid gap-4 md:grid-cols-3", marketing ? "" : "gap-3")}>
       {PLAN_OFFERS.map((offer) => {
         const selected = current === offer.id;
+        const unavailable = offer.id !== "free" && !paidCheckout;
         const label = selected
           ? "Your plan"
           : offer.id === "free"
@@ -109,10 +112,10 @@ export function PlanCards({
                 className="mt-6 h-12 w-full"
                 variant={offer.highlight ? "primary" : "secondary"}
                 loading={busy === offer.id}
-                disabled={Boolean(busy) && busy !== offer.id}
+                disabled={unavailable || (Boolean(busy) && busy !== offer.id)}
                 onClick={() => onChoose(offer.id)}
               >
-                {label}
+                {unavailable ? "Paid signups closed" : label}
               </Button>
             )}
           </article>

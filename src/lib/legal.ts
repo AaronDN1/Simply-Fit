@@ -5,8 +5,7 @@ import type { Settings } from "./types";
  * The SERVER decides which versions are required (GET /api/legal/required). The browser never compares
  * against a version compiled into its own bundle, so a tab left open across a deploy cannot prompt by mistake.
  *
- * A document whose required version is null is not required yet. ai_health_data stays null until its text is
- * approved: bump versions together, once, right before launch.
+ * A null version keeps a document out of the general account gate.
  */
 export type LegalDoc = "terms" | "privacy" | "ai_health_data";
 
@@ -15,8 +14,8 @@ export const LEGAL_DOCS: readonly LegalDoc[] = ["terms", "privacy", "ai_health_d
 export type RequiredLegal = Record<LegalDoc, string | null>;
 
 export const REQUIRED_LEGAL: RequiredLegal = {
-  terms: "2026-12-07",
-  privacy: "2026-12-07",
+  terms: "2026-12-08",
+  privacy: "2026-12-08",
   ai_health_data: null,
 };
 
@@ -30,7 +29,7 @@ export const MIN_AGE = 16;
 export const MAX_AGE = 90;
 export const ADULT_AGE = 18;
 
-export const LEGAL_UPDATED = "December 7, 2026";
+export const LEGAL_UPDATED = "December 8, 2026";
 
 /** Support and the main public address for the app. There is no other contact channel. */
 export const SUPPORT_EMAIL = "smplyfitsupport@gmail.com";
@@ -67,7 +66,7 @@ export function ageBlockMessage() {
   return `Simply Fit is for ages ${MIN_AGE} to ${MAX_AGE}. We didn't save health or body data for this age.`;
 }
 
-/** Shown beside every AI input. The AI is part of the product, not a setting. */
+/** Processor notice shown alongside the meal input. */
 export const AI_NOTICE_COPY =
   "Meal text, photos, and voice notes are sent to OpenAI to produce an estimate, along with your diet preferences and allergies.";
 

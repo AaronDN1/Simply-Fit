@@ -13,6 +13,7 @@ import { mealForTime, type EstimateItem, type EstimateResult } from "@/lib/foods
 import type { Meal, SavedMeal } from "@/lib/types";
 import { cn, todayISO, uid } from "@/lib/utils";
 import { AI_NOTICE_COPY } from "@/lib/legal";
+import { useLaunchFeatures } from "@/components/providers";
 import { readAccess } from "@/lib/admin";
 import { savedMealCapMessage } from "@/lib/plan-limits";
 import Link from "next/link";
@@ -44,8 +45,9 @@ const SUGGESTIONS = ["2 eggs and a slice of toast for breakfast", "150g white ri
 
 export const MEAL_LABEL: Record<Meal, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
 
-export function NutritionChat({ date = todayISO(), remaining }: { date?: string; remaining: number }) {
+export function NutritionChat({ date = todayISO(), remaining, onManual }: { date?: string; remaining: number; onManual: () => void }) {
   const { data, mode, saveFoods, updateProfile } = useStore();
+  const { hostedAi } = useLaunchFeatures();
   const toast = useToast();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -56,6 +58,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
   const [mealState, setMealState] = useState<MealStateSnapshot | null>(null);
   const [saving, setSaving] = useState(false);
   const [savingMeal, setSavingMeal] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const cloud = mode !== "demo";
   const aiNote = mode === "demo" ? "The browser demo has no AI estimates. Log foods from the food list. Nothing is sent to OpenAI." : AI_NOTICE_COPY;
   const scroller = useRef<HTMLDivElement>(null);
@@ -68,6 +71,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
   async function send(text: string) {
     const content = text.trim();
     if ((!content && !attachments.length) || thinking) return;
+    setRequestError(null);
     if (!cloud && attachments.length) {
       toast("Photos and voice notes need the signed-in app. The browser demo can't send them.", "error");
       return;
@@ -82,10 +86,11 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     setEstimate(null);
     setThinking(true);
     try {
+      const recent = next.slice(-16);
       const res = await apiPost<NutritionReply>("/api/ai/nutrition", {
-        messages: next.map(({ role, content, sig }, index) => ({
+        messages: recent.map(({ role, content, sig }, index) => ({
           role,
-          content: index === next.length - 1 ? `${content}${attachmentNote}` : content,
+          content: index === recent.length - 1 ? `${content}${attachmentNote}` : content,
           ...(sig ? { sig } : {}),
         })),
         mealState: mealState ?? null,
@@ -107,7 +112,11 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
         });
       }
     } catch (e) {
-      setMessages((m) => [...m, { id: uid(), role: "assistant", content: e instanceof Error ? e.message : "Something went wrong." }]);
+      setMessages(messages);
+      setInput(content);
+      setAttachments(currentAttachments);
+      setEstimate(estimate);
+      setRequestError(e instanceof Error ? e.message : "The estimate couldn't be completed.");
     } finally {
       setThinking(false);
       inputRef.current?.focus();
@@ -177,9 +186,21 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
     setLogged(null);
     setMealState(null);
     setInput("");
+    setAttachments([]);
+    setRequestError(null);
   }
 
   const empty = messages.length === 0 && !logged;
+
+  if (cloud && !hostedAi) {
+    return (
+      <div className="space-y-3 p-5">
+        <p className="font-semibold">Log a meal</p>
+        <p className="text-sm text-muted">AI estimates are currently unavailable. You can add food from the list or enter your own nutrition values.</p>
+        <Button variant="secondary" onClick={onManual}>Log a meal manually</Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -188,7 +209,7 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
           <Sparkles className="size-4 text-accent" /> AI logs the meal
         </p>
         {messages.length > 0 && (
-          <button onClick={reset} className="flex items-center gap-1 text-[13px] text-muted hover:text-ink">
+          <button onClick={reset} disabled={thinking} className="flex items-center gap-1 text-[13px] text-muted hover:text-ink">
             <RotateCcw className="size-3.5" /> Start over
           </button>
         )}
@@ -262,11 +283,19 @@ export function NutritionChat({ date = todayISO(), remaining }: { date?: string;
           send(input);
         }}
       >
+        {requestError && (
+          <div className="mb-3 rounded-xl bg-clay-soft p-3">
+            <p role="alert" className="text-sm text-clay">{requestError}</p>
+            <Button className="mt-2" size="sm" variant="secondary" onClick={onManual}>Log a meal manually</Button>
+          </div>
+        )}
         <div className="flex items-end gap-2 rounded-[22px] border border-line bg-canvas p-1.5 pl-4 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]">
           <textarea
             ref={inputRef}
             rows={1}
             value={input}
+            maxLength={1100}
+            readOnly={thinking}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {

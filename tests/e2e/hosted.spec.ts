@@ -12,7 +12,8 @@ test("a new user at 16 can onboard, log a day, export their account, and delete 
     if (message.type() === "error" && /content security policy/i.test(message.text())) errors.push(message.text());
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  expect((await request.get("/api/health/ready")).status()).toBe(200);
+  expect((await request.get("/api/health/ready")).status()).toBe(404);
+  expect((await request.get("/api/health/ready", { headers: { authorization: "Bearer local-e2e-monitor-token-only-for-tests" } })).status()).toBe(200);
   const initial = await page.goto("/login");
   const csp = initial?.headers()["content-security-policy"] ?? "";
   expect(csp).toMatch(/script-src [^;]*'nonce-[^']+'[^;]*'strict-dynamic'/);
@@ -24,6 +25,11 @@ test("a new user at 16 can onboard, log a day, export their account, and delete 
   await expect(page.getByRole("heading", { name: "Before you continue" })).toBeVisible();
   await page.getByText("Manage my account without accepting").click();
   await expect(page.getByRole("link", { name: "Download my data" })).toBeVisible();
+  const stale = await page.request.post("/api/account/consent", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { source: "gate", versions: { terms: "stale", privacy: "stale" } },
+  });
+  expect(stale.status()).toBe(409);
   await page.getByRole("checkbox", { name: /terms of service/i }).check();
   await page.getByRole("checkbox", { name: /privacy policy/i }).check();
   await page.getByRole("button", { name: "I agree" }).click();
@@ -80,6 +86,7 @@ test("a new user at 16 can onboard, log a day, export their account, and delete 
   await expect(reason).toHaveAttribute("aria-expanded", "true");
 
   await page.goto("/nutrition");
+  await expect(page.getByRole("button", { name: "Log a meal manually" })).toBeVisible();
   const openFood = page.getByRole("button", { name: "Add manually" });
   await openFood.focus();
   await openFood.click();

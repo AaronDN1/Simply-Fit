@@ -44,6 +44,7 @@ describe("authority", () => {
         refunded: false,
         fraudWarning: false,
         stripeLivemode: null,
+        deletionState: null,
       },
       null
     );

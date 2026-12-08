@@ -4,6 +4,8 @@ import Script from "next/script";
 import { Geist, Instrument_Serif } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { THEME_BOOT, THEME_COLOR } from "@/lib/theme-boot";
+import { hostedAiEnabled, liveCheckoutEnabled } from "@/lib/launch";
+import { currentStripeLivemode } from "@/lib/stripe-server";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
@@ -25,6 +27,9 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const hostedAi = hostedAiEnabled();
+  const stripeLive = currentStripeLivemode();
+  const paidCheckout = stripeLive === false || (stripeLive === true && liveCheckoutEnabled());
   return (
     <html lang="en" className={`${geist.variable} ${serif.variable}`} suppressHydrationWarning>
       <body>
@@ -34,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Script id="sw-reset" strategy="beforeInteractive" nonce={nonce}>
           {`(function(){if(!("serviceWorker"in navigator))return;navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(reg){reg.unregister()})})})();`}
         </Script>
-        <Providers>{children}</Providers>
+        <Providers hostedAi={hostedAi} paidCheckout={paidCheckout}>{children}</Providers>
       </body>
     </html>
   );

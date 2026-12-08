@@ -8,8 +8,10 @@ import { checkoutBillingDecision } from "@/lib/billing-safety";
 import { safeInternalPath } from "@/lib/redirect";
 import { ADULT_AGE } from "@/lib/legal";
 import { confirmedBodyAge } from "@/lib/onboarding-body";
+import { liveCheckoutEnabled } from "@/lib/launch";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const Body = z.object({
   plan: z.enum(["free", "paid", "unlimited"]),
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
     const stripe = getStripe();
     const mode = currentStripeLivemode();
     if (!stripe || mode == null) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
-    if (parsed.data.plan !== "free" && mode && process.env.ENABLE_LIVE_BILLING !== "true") {
+    if (parsed.data.plan !== "free" && mode && !liveCheckoutEnabled()) {
       return NextResponse.json({ error: "New paid subscriptions aren't open yet. You can keep using Free." }, { status: 503 });
     }
     try {
@@ -75,6 +77,7 @@ export async function POST(req: Request) {
     }
 
     const account = await readBillingAccount(admin, auth.user.id);
+    if (account.deletionState) return NextResponse.json({ error: "Account deletion is pending. Open Settings to finish it." }, { status: 409 });
     const ownership = account.customerId && !(account.stripeLivemode != null && account.stripeLivemode !== mode)
       ? await assertOwnedCustomer(account.customerId, auth.user.id)
       : "unchecked";

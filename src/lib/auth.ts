@@ -253,9 +253,9 @@ export async function deleteAccount() {
   const sb = getSupabaseBrowser();
   if (sb) {
     const token = await accessToken();
-    const res = await fetch("/api/account/delete", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch("/api/account/delete", { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't delete your account.");
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: "local" });
     return;
   }
   const id = storedSessionId();

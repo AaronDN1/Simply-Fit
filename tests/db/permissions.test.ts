@@ -229,6 +229,40 @@ describe.skipIf(!enabled)("local database: billing and authority tables", () => 
     await service.rpc("release_billing_sync", right);
   });
 
+  it("checks both AI provider budgets atomically and denies signed-in callers", async () => {
+    const before = await service.from("ai_provider_days").select("calls").eq("day", today).maybeSingle();
+    expect(before.error).toBeNull();
+    const previous = before.data?.calls ?? 0;
+    const args = { p_user: a.id, p_period: crypto.randomUUID(), p_units: 4, p_monthly_limit: 8, p_daily_limit: previous + 1 };
+    const reserved = () => service.rpc("reserve_ai_provider_for_user", args);
+    try {
+      expect((await a.client.rpc("reserve_ai_provider_for_user", args)).error).not.toBeNull();
+      const first = await reserved();
+      expect(first.error).toBeNull();
+      expect(first.data).toBe("reserved");
+      expect((await reserved()).data).toBe("daily_limit");
+      const usage = await service.from("ai_usage").select("hits").eq("user_id", a.id).eq("period_key", args.p_period).single();
+      expect(usage.data?.hits).toBe(4);
+      expect((await service.rpc("reserve_ai_provider_for_user", { ...args, p_units: 5 })).data).toBe("monthly_limit");
+      const meter = await service.from("ai_provider_days").select("calls").eq("day", today).single();
+      expect(meter.data?.calls).toBe(previous + 1);
+    } finally {
+      const meter = service.from("ai_provider_days");
+      await (previous > 0 ? meter.update({ calls: previous }) : meter.delete()).eq("day", today).eq("calls", previous + 1);
+    }
+  });
+
+  it("keeps the account deletion checkpoint server-owned", async () => {
+    const refused = await a.client.from("billing_accounts").update({ deletion_state: "billing_closed" }).eq("user_id", a.id);
+    expect(refused.error).not.toBeNull();
+    expect((await service.from("billing_accounts").upsert({ user_id: a.id, deletion_state: "closing_billing" })).error).toBeNull();
+    expect((await service.from("billing_accounts").update({ status: "canceled" }).eq("user_id", a.id)).error).toBeNull();
+    const kept = await a.client.from("billing_accounts").select("deletion_state").eq("user_id", a.id).single();
+    expect(kept.data?.deletion_state).toBe("closing_billing");
+    expect((await service.from("billing_accounts").update({ deletion_state: "invalid" }).eq("user_id", a.id)).error).not.toBeNull();
+    await service.from("billing_accounts").update({ deletion_state: null }).eq("user_id", a.id);
+  });
+
   it("caps provider reservations across concurrent callers and hides the meter from users", async () => {
     expect((await a.client.rpc("reserve_ai_provider_call", { p_limit: 10 })).error).not.toBeNull();
     const before = await service.from("ai_provider_days").select("calls").eq("day", today).maybeSingle();

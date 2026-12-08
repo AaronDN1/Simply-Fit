@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { currentRequiredDocs, readAcceptedLegal, recordConsent } from "@/lib/billing-store";
-import { legalStatus, PENDING_LEGAL_COOKIE, readPendingLegal, REQUIRED_LEGAL } from "@/lib/legal";
+import { LEGAL_DOCS, legalStatus, PENDING_LEGAL_COOKIE, readPendingLegal, REQUIRED_LEGAL, type RequiredLegal } from "@/lib/legal";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
+import { safeError } from "@/lib/safe-log";
 
 function cookieValue(req: Request, name: string) {
   const header = req.headers.get("cookie");
@@ -24,7 +25,7 @@ function parseCookieJson(raw: string | null) {
 }
 
 /**
- * Records acceptance of the documents the server currently requires. The versions are chosen here, never by the caller.
+ * Records acceptance only when the submitted versions are still the ones the server requires.
  *
  * source "gate": the person ticked the boxes on the agreement screen just now.
  * source "pending": the person ticked the boxes on the signup form. That acceptance rode through the confirmation email
@@ -39,12 +40,17 @@ export async function POST(req: Request) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Agreements aren't configured on this server yet." }, { status: 501 });
 
-  const body = (await req.json().catch(() => null)) as { source?: unknown } | null;
-  const source = body?.source === "pending" ? "pending" : "gate";
+  const body = (await req.json().catch(() => null)) as { source?: unknown; versions?: Partial<RequiredLegal> } | null;
+  const source = body?.source;
+  if (source !== "pending" && source !== "gate") return NextResponse.json({ error: "Choose how to record the agreement." }, { status: 400 });
   const userId = auth.user.id;
 
   try {
     if (source === "gate") {
+      const versions = body?.versions;
+      if (!versions || LEGAL_DOCS.some((doc) => (versions[doc] ?? null) !== REQUIRED_LEGAL[doc])) {
+        return NextResponse.json({ error: "The agreements changed. Review the current versions before accepting.", required: REQUIRED_LEGAL }, { status: 409 });
+      }
       await recordConsent(admin, userId, currentRequiredDocs(), "gate");
       return NextResponse.json({ ok: true, accepted: true });
     }
@@ -60,14 +66,18 @@ export async function POST(req: Request) {
     const pending = fromCookie ?? fromMetadata;
     const origin = fromCookie ? "oauth" : "signup";
 
-    const res = NextResponse.json({ ok: true, accepted: Boolean(pending) });
+    let accepted = false;
     if (pending) {
-      await recordConsent(admin, userId, currentRequiredDocs(), origin, pending.at);
+      const docs = currentRequiredDocs();
+      await recordConsent(admin, userId, { terms: docs.terms, privacy: docs.privacy }, origin, pending.at);
+      accepted = legalStatus(REQUIRED_LEGAL, await readAcceptedLegal(admin, userId)).state === "accepted";
     }
+    const res = NextResponse.json({ ok: true, accepted });
     // The cookie is single-use whether or not it was honored.
     if (cookieValue(req, PENDING_LEGAL_COOKIE)) res.cookies.set(PENDING_LEGAL_COOKIE, "", { path: "/", maxAge: 0 });
     return res;
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Couldn't save your agreement." }, { status: 500 });
+    safeError("agreement", error);
+    return NextResponse.json({ error: "Couldn't save your agreement." }, { status: 500 });
   }
 }

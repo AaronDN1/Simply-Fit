@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalDocument, LegalSection, SupportEmail } from "@/components/legal/document";
 import { ADULT_AGE, MAX_AGE, MIN_AGE } from "@/lib/legal";
+import { legalOperator } from "@/lib/launch";
 
 export const metadata: Metadata = { title: "Terms of service" };
 
 export default function TermsPage() {
+  const operator = legalOperator();
   return (
     <LegalDocument
       title="Terms of service"
@@ -13,7 +15,7 @@ export default function TermsPage() {
     >
       <LegalSection title="The agreement">
         <p>
-          These Terms of Service are a contract between you and the operator of Simply Fit (“Simply Fit,” “we,” “us”). The service is the Simply Fit website and app, including plans, logs, estimates, and any paid or complimentary access we offer later.
+          These Terms of Service are a contract between you and {operator?.name ?? "the operator of Simply Fit"} (“Simply Fit,” “we,” “us”). The service is the Simply Fit website and app, including plans, logs, estimates, and any paid or complimentary access we offer. {operator && <>Our business is based in {operator.location} and our mailing address is {operator.address}.</>}
         </p>
         <p>
           The <Link href="/privacy" className="font-medium text-ink underline-offset-4 hover:underline">Privacy Policy</Link>, the{" "}
@@ -44,12 +46,15 @@ export default function TermsPage() {
           Changing how you eat or train can injure you or make you ill. You assume that risk. Talk with a qualified professional before you change how you eat or train if you are pregnant, managing a medical condition, taking medication, or have a history of disordered eating. Stop if you feel unwell. If you have chest pain, fainting, trouble breathing, or any other urgent symptom, contact local emergency services. The support inbox cannot help in an emergency.
         </p>
         <p>
-          If you request an AI meal estimate or workout draft, Simply Fit sends the request and relevant details to OpenAI as described in the privacy policy. You can continue to log food and workouts manually. AI output can be inaccurate, incomplete, or unsuitable. We do not guarantee that an AI feature will be available or that a reply is fit for a particular purpose.
-        </p>
-        <p>
           If Supabase is not configured, the app runs as a local demo and keeps data in that browser. The hosted app stores the account and logs with Supabase. Google processes sign-in if you choose Google. Steps, sleep, workouts, and weight are the numbers you type in.
         </p>
         <p>We may change, limit, or remove any feature, including plans, estimates, and AI tools. We do not promise uninterrupted, secure, or error-free operation.</p>
+      </LegalSection>
+
+      <LegalSection title="Optional AI features and your information">
+        <p>When hosted AI is available and you request an estimate or draft, we send your request and any attachments you choose to OpenAI through its API to generate that reply. For meals, this can include your food descriptions, photos, voice notes, recent conversation, preferences, allergies, and meal or calorie context. For workout drafts, it can include your age, goals, training preferences, available equipment, and current routine.</p>
+        <p>You can use your plan and log food and workouts manually without using the AI features. Stop sending AI requests to stop future transfers for those features. See the <Link href="/privacy" className="font-medium text-ink underline-offset-4 hover:underline">Privacy Policy</Link> or contact <SupportEmail /> for privacy requests. Where applicable law requires separate consent, acceptance of these terms does not constitute that consent.</p>
+        <p>Review each estimate or draft before you use it. AI output can be inaccurate, incomplete, or unsuitable. Features and plan allowances are subject to availability and capacity limits.</p>
       </LegalSection>
 
       <LegalSection title="Accounts, plans, and fees">

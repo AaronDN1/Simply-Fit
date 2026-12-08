@@ -1,14 +1,23 @@
 "use client";
 
 import { MotionConfig } from "motion/react";
+import { createContext, useContext } from "react";
 import { ThemeProvider } from "./theme";
 import { ToastProvider } from "./ui/toast";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+const LaunchFeaturesContext = createContext({ hostedAi: false, paidCheckout: false });
+
+export function useLaunchFeatures() {
+  return useContext(LaunchFeaturesContext);
+}
+
+export function Providers({ children, hostedAi, paidCheckout }: { children: React.ReactNode; hostedAi: boolean; paidCheckout: boolean }) {
   return (
     <ThemeProvider>
       <MotionConfig reducedMotion="user" transition={{ type: "spring", stiffness: 380, damping: 34 }}>
-        <ToastProvider>{children}</ToastProvider>
+        <LaunchFeaturesContext.Provider value={{ hostedAi, paidCheckout }}>
+          <ToastProvider>{children}</ToastProvider>
+        </LaunchFeaturesContext.Provider>
       </MotionConfig>
     </ThemeProvider>
   );

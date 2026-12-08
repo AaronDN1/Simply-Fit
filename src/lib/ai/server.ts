@@ -4,7 +4,8 @@ import OpenAI from "openai";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { consumePlanUsage, readBillingAccount, refundPlanUsage, serverEntitlements, type UsageItem } from "@/lib/billing-store";
 import { decodeAttachment } from "@/lib/ai-attachment-check";
-import { reserveProviderCall } from "@/lib/ai/provider-budget";
+import { createProviderReservation, type ReserveProviderCall } from "@/lib/ai/provider-budget";
+import { hostedAiEnabled } from "@/lib/launch";
 import { limitsFor, usagePeriod } from "@/lib/plan-limits";
 import { safeError } from "@/lib/safe-log";
 
@@ -37,18 +38,11 @@ export function modelOptions({ maxTokens, temperature }: { maxTokens: number; te
     : { model, temperature, max_completion_tokens: maxTokens };
 }
 
-/** Reads the assistant text. Retries once without reasoning if the model spent the whole budget thinking. */
-export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal?: AbortSignal) {
-  const run = async (extra?: Record<string, unknown>) => {
-    await reserveProviderCall(signal);
-    return openai.chat.completions.create({ ...body, ...extra, store: false } as never, { signal });
-  };
-  let completion = await run();
-  let content = completion.choices[0]?.message?.content?.trim();
-  if (!content && body.reasoning_effort && body.reasoning_effort !== "none") {
-    completion = await run({ reasoning_effort: "none" });
-    content = completion.choices[0]?.message?.content?.trim();
-  }
+/** A single provider attempt. Only nutrition's explicit validation step can request a repair. */
+export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal: AbortSignal, reserve: ReserveProviderCall) {
+  await reserve("completion", signal);
+  const completion = await openai.chat.completions.create({ ...body, store: false } as never, { signal });
+  const content = completion.choices[0]?.message?.content?.trim();
   if (content) return content;
   const refusal = completion.choices[0]?.message?.refusal;
   const finish = completion.choices[0]?.finish_reason ?? "empty";
@@ -72,7 +66,7 @@ You give general fitness and nutrition information, not medical advice. If a use
 
 export type CloudDecision =
   | { mode: "offline"; note?: string }
-  | { mode: "cloud"; allergies: string; dietaryPreferences: string[]; charged: UsageItem[] }
+  | { mode: "cloud"; allergies: string; dietaryPreferences: string[]; charged: UsageItem[]; reserve: ReserveProviderCall }
   | { mode: "error"; status: number; error: string };
 
 /**
@@ -90,11 +84,8 @@ export async function resolveCloudAi(opts: {
 }): Promise<CloudDecision> {
   const offlineNote = opts.hasAttachments ? "Photos and voice need cloud AI. This reply uses the built-in tools and those attachments were not sent." : undefined;
   if (!opts.requested) return { mode: "offline", note: offlineNote };
-  if (!getOpenAI()) {
-    console.error("cloud AI requested but OPENAI_API_KEY is missing");
-    return { mode: "error", status: 503, error: "AI is unavailable right now. Please try again in a moment." };
-  }
   if (!opts.userId) return { mode: "error", status: 401, error: "Please sign in again to use AI." };
+  if (!hostedAiEnabled()) return { mode: "error", status: 503, error: "Cloud AI is unavailable right now. You can keep logging manually." };
 
   const profile = await loadOwnAiProfile(opts.req, opts.userId);
   if (!profile) return { mode: "error", status: 503, error: "AI is unavailable until your profile can be read. Please try again." };
@@ -124,6 +115,7 @@ export async function resolveCloudAi(opts: {
     return { mode: "error", status: 503, error: "AI is unavailable until your plan can be checked." };
   }
   const limits = limitsFor(account.plan);
+  if (account.deletionState) return { mode: "error", status: 409, error: "Account deletion is pending. Open Settings to finish it." };
   if (images > limits.photosPerDay) {
     return { mode: "error", status: 403, error: limits.photosPerDay === 0 ? "Photos are included with Paid and Unlimited." : "That photo is over this plan's daily photo limit." };
   }
@@ -154,7 +146,7 @@ export async function resolveCloudAi(opts: {
   if (usage === "unconfigured") {
     return { mode: "error", status: 503, error: "AI is unavailable until server rate limiting is configured." };
   }
-  return { mode: "cloud", allergies: profile.allergies, dietaryPreferences: profile.dietaryPreferences, charged: items };
+  return { mode: "cloud", allergies: profile.allergies, dietaryPreferences: profile.dietaryPreferences, charged: items, reserve: createProviderReservation(opts.userId, account.plan, opts.bucket, images) };
 }
 
 export function cloudError(decision: Extract<CloudDecision, { mode: "error" }>) {
@@ -187,8 +179,9 @@ function decodeDataUrl(dataUrl: string) {
 export async function prepareAiAttachments(
   openai: OpenAI,
   attachments: AiAttachment[] | undefined,
-  imageDetail: "low" | "high" | "auto" = "auto",
-  signal?: AbortSignal,
+  imageDetail: "low" | "high" | "auto",
+  signal: AbortSignal,
+  reserve: ReserveProviderCall,
 ) {
   const images: { type: "image_url"; image_url: { url: string; detail: "low" | "high" | "auto" } }[] = [];
   const transcripts: string[] = [];
@@ -199,7 +192,7 @@ export async function prepareAiAttachments(
     }
     const { mime, buffer } = decodeDataUrl(attachment.dataUrl);
     const file = new File([new Uint8Array(buffer)], attachment.name || "voice-note.webm", { type: mime });
-    await reserveProviderCall(signal);
+    await reserve("transcription", signal);
     const transcript = await openai.audio.transcriptions.create({ file, model: "gpt-4o-mini-transcribe" }, { signal });
     if (transcript.text.trim()) transcripts.push(transcript.text.trim());
   }

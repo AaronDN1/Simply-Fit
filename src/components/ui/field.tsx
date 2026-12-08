@@ -1,22 +1,37 @@
 "use client";
 
-import { forwardRef, useId, type KeyboardEvent } from "react";
+import { createContext, forwardRef, useContext, useId, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 export const inputClass =
   "h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[15px] text-ink placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)]";
 
+const FieldContext = createContext<{ labelId: string; descriptionId?: string; invalid: boolean } | null>(null);
+
+function useFieldA11y(props: React.AriaAttributes = {}) {
+  const field = useContext(FieldContext);
+  const descriptions = [props["aria-describedby"], field?.descriptionId].filter(Boolean).join(" ");
+  return {
+    "aria-describedby": descriptions || undefined,
+    "aria-invalid": props["aria-invalid"] ?? (field?.invalid || undefined),
+  };
+}
+
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...props }, ref) {
-  return <input ref={ref} className={cn(inputClass, className)} {...props} />;
+  const a11y = useFieldA11y(props);
+  return <input ref={ref} className={cn(inputClass, className)} {...props} {...a11y} />;
 });
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: string; error?: string | null; children: React.ReactNode; className?: string }) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const descriptionId = error || hint ? `${id}-description` : undefined;
   return (
     <label className={cn("block", className)}>
-      <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">{label}</span>
-      {children}
-      {error ? <span className="mt-1.5 block text-[13px] text-clay">{error}</span> : hint ? <span className="mt-1.5 block text-[13px] text-muted">{hint}</span> : null}
+      <span id={labelId} className="mb-1.5 block text-[13px] font-medium text-ink-soft">{label}</span>
+      <FieldContext.Provider value={{ labelId, descriptionId, invalid: Boolean(error) }}>{children}</FieldContext.Provider>
+      {error ? <span id={descriptionId} role="alert" className="mt-1.5 block text-[13px] text-clay">{error}</span> : hint ? <span id={descriptionId} className="mt-1.5 block text-[13px] text-muted">{hint}</span> : null}
     </label>
   );
 }
@@ -43,12 +58,14 @@ export function UnitInput({
   className?: string;
   ariaLabel?: string;
 }) {
+  const a11y = useFieldA11y();
   return (
     <div className={cn("relative", className)}>
       <input
         type="number"
         inputMode="decimal"
         aria-label={ariaLabel}
+        {...a11y}
         className={cn(inputClass, "pr-12 tabular")}
         value={value ?? ""}
         placeholder={placeholder}
@@ -99,6 +116,7 @@ export function Choices<T extends string>({
   columns = 2,
   size = "md",
   stagger = false,
+  ariaLabel,
 }: {
   options: ChoiceOption<T>[];
   value: T | T[] | null;
@@ -108,12 +126,14 @@ export function Choices<T extends string>({
   size?: "sm" | "md";
   /** Each option springs in, one after another. */
   stagger?: boolean;
+  ariaLabel?: string;
 }) {
+  const field = useContext(FieldContext);
   const selected = (v: T) => (Array.isArray(value) ? value.includes(v) : value === v);
   const tabIndex = Math.max(0, options.findIndex((option) => selected(option.value)));
   const cols = { 1: "grid-cols-1", 2: "grid-cols-1 sm:grid-cols-2", 3: "grid-cols-2 sm:grid-cols-3", 4: "grid-cols-2 sm:grid-cols-4" }[columns];
   return (
-    <div className={cn("grid gap-2", cols)} role={multiple ? "group" : "radiogroup"} onKeyDown={multiple ? undefined : moveRadioFocus}>
+    <div className={cn("grid gap-2", cols)} role={multiple ? "group" : "radiogroup"} aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : field?.labelId} aria-describedby={field?.descriptionId} onKeyDown={multiple ? undefined : moveRadioFocus}>
       {options.map((o, i) => {
         const on = selected(o.value);
         const button = (
@@ -173,16 +193,19 @@ export function Segmented<T extends string>({
   onChange,
   className,
   size = "md",
+  ariaLabel,
 }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   className?: string;
   size?: "sm" | "md";
+  ariaLabel?: string;
 }) {
   const id = useId();
+  const field = useContext(FieldContext);
   return (
-    <div className={cn("inline-flex rounded-full bg-sunken p-1", className)} role="radiogroup" onKeyDown={moveRadioFocus}>
+    <div className={cn("inline-flex rounded-full bg-sunken p-1", className)} role="radiogroup" aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : field?.labelId} aria-describedby={field?.descriptionId} onKeyDown={moveRadioFocus}>
       {options.map((o, i) => (
         <button
           key={o.value}
@@ -253,5 +276,6 @@ export function Toggle({ checked, onChange, label, description }: { checked: boo
 }
 
 export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cn(inputClass, "h-auto min-h-[88px] py-3", props.className)} />;
+  const a11y = useFieldA11y(props);
+  return <textarea {...props} {...a11y} className={cn(inputClass, "h-auto min-h-[88px] py-3", props.className)} />;
 }

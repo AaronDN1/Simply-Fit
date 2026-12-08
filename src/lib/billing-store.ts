@@ -19,6 +19,7 @@ export type BillingPatch = {
   refunded?: boolean;
   fraudWarning?: boolean;
   stripeLivemode?: boolean | null;
+  deletionState?: BillingAccountRecord["deletionState"];
 };
 
 function emptyAccount(userId: string): BillingAccountRecord {
@@ -35,6 +36,7 @@ function emptyAccount(userId: string): BillingAccountRecord {
     refunded: false,
     fraudWarning: false,
     stripeLivemode: null,
+    deletionState: null,
   };
 }
 
@@ -66,6 +68,7 @@ export async function saveBillingAccount(admin: Admin, userId: string, patch: Bi
   if (patch.refunded !== undefined) row.refunded = patch.refunded;
   if (patch.fraudWarning !== undefined) row.fraud_warning = patch.fraudWarning;
   if (patch.stripeLivemode !== undefined) row.stripe_livemode = patch.stripeLivemode;
+  if (patch.deletionState !== undefined) row.deletion_state = patch.deletionState;
   const { error } = await admin.from("billing_accounts").upsert(row, { onConflict: "user_id" });
   if (error) throw new Error(error.message);
 }

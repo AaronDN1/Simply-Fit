@@ -479,6 +479,24 @@ export async function cancelAllSubscriptions(customerId: string) {
   return ids.length;
 }
 
+/** Previously opened Checkout URLs must stop working before subscriptions are canceled. */
+export async function closeCustomerCheckout(customerId: string) {
+  const client = getStripe();
+  if (!client) throw new Error("Stripe isn't configured.");
+  const open = await client.checkout.sessions.list({ customer: customerId, status: "open", limit: 100 });
+  if (open.has_more) throw new Error("Too many open Checkout sessions to close safely.");
+  for (const session of open.data) {
+    if (session.mode !== "subscription") continue;
+    try {
+      await client.checkout.sessions.expire(session.id);
+    } catch (error) {
+      // A session that completed concurrently will be picked up by the subsequent subscription lookup.
+      const current = await client.checkout.sessions.retrieve(session.id);
+      if (current.status !== "expired" && current.status !== "complete") throw error;
+    }
+  }
+}
+
 export async function cancelSubscriptionsForDisable(account: {
   userId: string;
   customerId: string | null;

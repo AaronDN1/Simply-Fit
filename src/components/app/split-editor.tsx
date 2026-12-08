@@ -16,10 +16,11 @@ import { apiPost } from "@/lib/api";
 import type { PlannedExercise, Split, WorkoutDay } from "@/lib/types";
 import { BASIC_TEMPLATES, EXERCISES, dayForDate, plannedFrom, recommendedSplit, rotationSummary, syncRotation, templateSplit, TOOLS_FOR } from "@/lib/workouts";
 import { cn, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
-import { AI_NOTICE_COPY } from "@/lib/legal";
+import { useLaunchFeatures } from "@/components/providers";
 
 export function SplitEditor() {
-  const { data, updateProfile } = useStore();
+  const { data, mode, updateProfile } = useStore();
+  const { hostedAi } = useLaunchFeatures();
   const toast = useToast();
   const intake = data.profile.intake!;
   const liftingDays = data.profile.plan!.levers.liftingDays;
@@ -82,9 +83,9 @@ export function SplitEditor() {
           <Button variant="secondary" size="sm" onClick={() => setSplit(recommendedSplit(intake, data.profile.plan!.levers.liftingDays))}>
             <RotateCcw className="size-3.5" /> Recommended
           </Button>
-          <Button variant="quiet" size="sm" onClick={() => setAi(true)}>
+          {(mode === "demo" || hostedAi) && <Button variant="quiet" size="sm" onClick={() => setAi(true)}>
             <Sparkles className="size-3.5" /> Build or revise with AI
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -272,6 +273,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<{ reply: string; split: Split; engine: string; warnings?: string[] } | null>(null);
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const intake = data.profile.intake!;
   const cloud = mode !== "demo";
 
@@ -282,6 +284,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
       return;
     }
     setLoading(true);
+    setRequestError(null);
     const currentAttachments = attachments;
     setAttachments([]);
     try {
@@ -309,7 +312,8 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
       setMessages((m) => [...m, { role: "user", content: userMessage }, { role: "assistant", content: res.reply }]);
       setText("");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't reach the coach", "error");
+      setAttachments(currentAttachments);
+      setRequestError(e instanceof Error ? e.message : "Couldn't reach the coach.");
     } finally {
       setLoading(false);
     }
@@ -321,8 +325,9 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
       onClose={() => {
         onClose();
         setResult(null);
-      setMessages([]);
-      setText("");
+        setMessages([]);
+        setText("");
+        setRequestError(null);
       }}
       title="Build or revise with AI"
       description="Tell AI what you want in plain language. Nothing changes until you review it."
@@ -342,7 +347,7 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
         <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={messages.length ? "Ask a follow-up, like “Can you detail today's exercises?”" : "e.g. 4 days a week, 45 minutes max, more focus on legs. I only have dumbbells on Fridays."} rows={3} />
           {cloud && <AiInputTools attachments={attachments} onChange={setAttachments} disabled={loading} />}
           <p className="text-[12px] leading-relaxed text-muted">
-            {mode === "demo" ? "This browser demo builds splits on this device and does not send them to OpenAI." : AI_NOTICE_COPY}{" "}
+            {mode === "demo" ? "This browser demo does not send your request to OpenAI." : "Your request, attachments, and relevant profile and training details go to OpenAI to build a draft."}{" "}
             <Link href="/settings" className="font-medium text-ink underline-offset-4 hover:underline">
               Settings
             </Link>
@@ -357,6 +362,12 @@ function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onCl
           <Button className="w-full" onClick={ask} loading={loading} disabled={text.trim().length < 3 && !attachments.length}>
             <Sparkles className="size-4" /> {messages.length ? "Revise with AI" : "Build it with AI"}
           </Button>
+        {requestError && (
+          <div className="rounded-xl bg-clay-soft p-3">
+            <p role="alert" className="text-sm text-clay">{requestError}</p>
+            <Button className="mt-2" size="sm" variant="secondary" onClick={onClose}>Return to workout editor</Button>
+          </div>
+        )}
         {result && (
           <div className="border-t border-line pt-4">
           <p className="text-[12px] font-medium uppercase tracking-[0.1em] text-muted">Current split preview</p>

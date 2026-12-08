@@ -14,6 +14,8 @@ const serverEnv: Record<string, string> = {
   SUPABASE_SERVICE_ROLE_KEY: demo ? "" : process.env.E2E_SUPABASE_SERVICE_KEY ?? "",
   NEXT_PUBLIC_SITE_URL: baseURL,
   AI_PROVIDER_DAY_LIMIT: "0",
+  ENABLE_HOSTED_AI: "false",
+  READINESS_TOKEN: "local-e2e-monitor-token-only-for-tests",
   OPENAI_API_KEY: "",
   STRIPE_SECRET_KEY: "",
   STRIPE_WEBHOOK_SECRET: "",

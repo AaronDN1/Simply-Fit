@@ -97,7 +97,7 @@ export default function NutritionPage() {
       <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-3 lg:sticky lg:top-8 lg:self-start">
           <Card className="overflow-hidden">
-            <NutritionChat key={date} date={date} remaining={remaining} />
+            <NutritionChat key={date} date={date} remaining={remaining} onManual={() => setSheet({ open: true, entry: null })} />
           </Card>
           <SavedMeals date={date} />
         </div>

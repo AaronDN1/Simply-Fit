@@ -66,9 +66,10 @@ export function AppGate({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/account/consent", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ source }),
+        body: JSON.stringify({ source, versions: required }),
       });
-      const body = (await res.json().catch(() => null)) as { error?: string; accepted?: boolean } | null;
+      const body = (await res.json().catch(() => null)) as { error?: string; accepted?: boolean; required?: RequiredLegal } | null;
+      if (res.status === 409 && body?.required) setRequired(body.required);
       if (!res.ok) throw new Error(body?.error ?? "We couldn't save your agreement.");
       if (!body?.accepted) return false;
     }
@@ -138,7 +139,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (showLegal) return <LegalGate onAccept={accept} saving={saving} error={legalError} hasBilling={Boolean(data.profile.settings.billing?.customerId)} />;
+  if (showLegal) return <LegalGate key={JSON.stringify(required)} onAccept={accept} saving={saving} error={legalError} hasBilling={Boolean(data.profile.settings.billing?.customerId)} />;
   if (!ready) {
     return (
       <div className="grid min-h-[100svh] place-items-center">
@@ -189,7 +190,7 @@ function LegalGate({ onAccept, saving, error, hasBilling }: { onAccept: () => vo
         <p className="mt-4 text-[13px] leading-relaxed text-muted">
           The <Link href="/medical" className="underline-offset-4 hover:underline">medical disclaimer</Link> is part of the terms. It explains that this is general guidance, not medical care.
         </p>
-        {error && <p className="mt-4 text-[13px] text-clay">{error}</p>}
+        {error && <p role="alert" className="mt-4 text-[13px] text-clay">{error}</p>}
         <Button className="mt-6 w-full" size="lg" onClick={onAccept} loading={saving} disabled={!both}>
           I agree
         </Button>

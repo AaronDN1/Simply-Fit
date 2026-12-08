@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { LegalDocument, LegalSection, SupportEmail } from "@/components/legal/document";
 import { ADULT_AGE, MAX_AGE, MIN_AGE } from "@/lib/legal";
+import { legalOperator } from "@/lib/launch";
 
 export const metadata: Metadata = { title: "Privacy policy" };
 
 export default function PrivacyPage() {
+  const operator = legalOperator();
   return (
     <LegalDocument
       title="Privacy policy"
@@ -32,6 +34,7 @@ export default function PrivacyPage() {
         <p>
           Supabase stores your account and data and provides sign-in. OpenAI processes the AI meal and workout requests you choose to send. Google processes sign-in if you choose Google. Stripe processes subscription payments: card details are entered on Stripe's pages, and Simply Fit keeps the Stripe customer id, subscription id, plan, and payment status. Vercel hosts the app and receives the requests required to run it, including the IP address and the page address. Each company handles that data under its own terms. We use OpenAI through its API to answer your request, not to build Simply Fit's own training set.
         </p>
+        <p>OpenAI says API content is not used for model training by default. Its standard abuse-monitoring logs may retain request content for up to 30 days, unless a longer period is legally required. See <a className="underline underline-offset-4" href="https://developers.openai.com/api/docs/guides/your-data">OpenAI’s API data controls</a>. Simply Fit does not save AI attachments in your food or workout logs.</p>
       </LegalSection>
       <LegalSection title="How long we keep it">
         <p>
@@ -50,6 +53,7 @@ export default function PrivacyPage() {
         <p>
           Privacy questions, access requests, and anything else about your account go to <SupportEmail />. That is the support address and the main contact for Simply Fit.
         </p>
+        {operator && <p>The service is operated by {operator.name}, based in {operator.location}. You can also write to us at {operator.address}.</p>}
       </LegalSection>
       <LegalSection title="Changes">
         <p>If this policy changes in a way that needs a new agreement, the app will ask you to accept it again before you continue. The date at the top is the current version.</p>

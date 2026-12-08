@@ -15,6 +15,7 @@ import { accessToken, deleteAccount, linkGoogle, linkedProviders, signOut, updat
 import { detectDevice, HEALTH_SYNC_UI, nativeBridge, PLATFORM_LABEL, type HealthPlatform } from "@/lib/health";
 import { LegalLinks, SupportEmail } from "@/components/legal/document";
 import { AI_NOTICE_COPY } from "@/lib/legal";
+import { useLaunchFeatures } from "@/components/providers";
 import { rebuildPlan } from "@/lib/plan";
 import { goalWeightFlags } from "@/lib/nutrition-policy";
 import { FlagRow } from "@/components/app/nutrition-notices";
@@ -37,10 +38,18 @@ function Section({ id, title, description, children }: { id?: string; title: str
   );
 }
 
+async function readDeletionStatus(signal?: AbortSignal) {
+  const response = await fetch("/api/account/delete", { cache: "no-store", signal }).catch(() => null);
+  if (!response?.ok) return null;
+  const status = await response.json().catch(() => null);
+  return typeof status?.pending === "boolean" ? status.pending as boolean : null;
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const toast = useToast();
-  const { data, mode, updateProfile, clearData, loadDemoData, saveDaily, saveCardio } = useStore();
+  const { data, mode, impersonating, updateProfile, clearData, loadDemoData, saveDaily, saveCardio } = useStore();
+  const { hostedAi } = useLaunchFeatures();
   const { profile } = data;
   const settings = profile.settings;
   const [name, setName] = useState(profile.displayName);
@@ -54,11 +63,41 @@ export default function SettingsPage() {
   const [healthHelp, setHealthHelp] = useState<HealthPlatform | null>(null);
   const [nativePlatform, setNativePlatform] = useState<HealthPlatform | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [deletionPending, setDeletionPending] = useState(false);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     linkedProviders().then(setProviders);
     setNativePlatform(nativeBridge()?.platform ?? null);
   }, []);
+
+  useEffect(() => {
+    if (mode !== "supabase" || impersonating) return;
+    const request = new AbortController();
+    readDeletionStatus(request.signal).then((pending) => {
+      if (!request.signal.aborted && pending !== null) setDeletionPending(pending);
+    });
+    return () => request.abort();
+  }, [mode, impersonating]);
+
+  async function confirmAccountDeletion() {
+    setBusy("delete");
+    setDeletionError(null);
+    try {
+      await deleteAccount();
+      router.replace("/");
+    } catch (error) {
+      setDeletionError(error instanceof Error ? error.message : "Couldn't delete your account.");
+      if (mode === "supabase") {
+        const pending = await readDeletionStatus();
+        if (pending !== null) setDeletionPending(pending);
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function run(key: string, fn: () => Promise<unknown>, msg: string) {
     setBusy(key);
@@ -100,34 +139,33 @@ export default function SettingsPage() {
     run(`health-${platform}`, () => setSettings({ health: { ...settings.health, [platform === "apple_health" ? "appleHealth" : "healthConnect"]: "not_connected" } }), `${PLATFORM_LABEL[platform]} disconnected`);
   }
 
-  function downloadJson(value: unknown) {
-    const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+  function downloadJson(blob: Blob) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `simply-fit-export-${todayISO()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function exportData() {
     if (mode !== "supabase") {
-      downloadJson({ exportedAt: new Date().toISOString(), complete: true, ...data });
+      downloadJson(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), complete: true, ...data }, null, 2)], { type: "application/json" }));
       toast("Export downloaded");
       return;
     }
+    setExporting(true);
+    setExportError(null);
     try {
       const token = await accessToken();
       const res = await fetch("/api/account/export", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      const body = (await res.json().catch(() => null)) as { error?: string; complete?: boolean } | null;
-      if (!res.ok || !body) {
-        toast(body?.error ?? "Export failed", "error");
-        return;
-      }
-      downloadJson(body);
-      toast(body.complete === false ? "Export downloaded, but it hit the row limit. Write to support for the rest." : "Export downloaded");
-    } catch {
-      toast("Export failed", "error");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Export failed.");
+      downloadJson(await res.blob());
+      toast("Export downloaded");
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Export failed.");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -336,7 +374,7 @@ export default function SettingsPage() {
           <p className="text-[13px] leading-relaxed text-muted">
             {mode === "demo"
               ? "This browser demo never sends data to OpenAI. In the hosted app, meal text, photos, and voice notes are sent to produce estimates."
-              : AI_NOTICE_COPY}
+              : hostedAi ? AI_NOTICE_COPY : "Cloud AI is currently unavailable. Manual logging still works."}
           </p>
           <LegalLinks className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[13px] text-muted" />
           <p className="mt-4 text-[13px] leading-relaxed text-muted">
@@ -344,9 +382,9 @@ export default function SettingsPage() {
           </p>
         </Section>
 
-        <Section title="Your data" description="The file includes every saved log, including days older than the year shown in the app.">
+        <Section title="Your data" description="Export your saved logs, including older entries. Contact support if your export is too large to download here.">
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={exportData}>
+            <Button variant="secondary" onClick={exportData} loading={exporting} disabled={impersonating}>
               <Download className="size-4" /> Export all data
             </Button>
             <Button variant="secondary" onClick={() => setConfirmClear(true)}>
@@ -358,11 +396,13 @@ export default function SettingsPage() {
               </Button>
             )}
           </div>
+          {exportError && <p role="alert" className="mt-3 text-sm text-clay">{exportError}</p>}
           <div className="mt-6 rounded-2xl border border-clay/30 bg-clay-soft/50 p-4">
             <p className="text-[14px] font-medium text-clay">Delete account</p>
             <p className="mt-1 text-[13px] text-ink-soft">Permanently removes your account and all of your data. This can't be undone.</p>
-            <Button variant="danger" size="sm" className="mt-3" onClick={() => setConfirmDelete(true)}>
-              Delete my account
+            {(deletionPending || deletionError) && <p className="mt-2 text-sm text-clay">{deletionPending ? "Deletion is pending. Confirm again to finish removing your account." : deletionError}</p>}
+            <Button variant="danger" size="sm" className="mt-3" onClick={() => { setDeletionError(null); setConfirmDelete(true); }} disabled={impersonating}>
+              {deletionPending ? "Finish account deletion" : "Delete my account"}
             </Button>
           </div>
         </Section>
@@ -378,18 +418,15 @@ export default function SettingsPage() {
         loading={busy === "clear"}
       />
       <ConfirmSheet
+        key={confirmDelete ? "delete-open" : "delete-closed"}
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title="Delete your account?"
         body="Type DELETE to confirm. Your account and every piece of data will be permanently removed."
         confirmLabel="Delete permanently"
         requireText="DELETE"
-        onConfirm={() =>
-          run("delete", async () => {
-            await deleteAccount();
-            router.replace("/");
-          }, "Account deleted")
-        }
+        onConfirm={confirmAccountDeletion}
+        error={deletionError}
         loading={busy === "delete"}
       />
       {HEALTH_SYNC_UI && (
@@ -439,6 +476,7 @@ function ConfirmSheet({
   onConfirm,
   loading,
   requireText,
+  error,
 }: {
   open: boolean;
   onClose: () => void;
@@ -448,12 +486,14 @@ function ConfirmSheet({
   onConfirm: () => void;
   loading: boolean;
   requireText?: string;
+  error?: string | null;
 }) {
   const [text, setText] = useState("");
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       <p className="text-[14px] text-ink-soft">{body}</p>
       {requireText && <Input className="mt-4" value={text} onChange={(e) => setText(e.target.value)} placeholder={requireText} aria-label={`Type ${requireText}`} />}
+      {error && <p role="alert" className="mt-3 text-sm text-clay">{error}</p>}
       <div className="mt-5 flex gap-2">
         <Button variant="secondary" className="flex-1" onClick={onClose}>
           Cancel
