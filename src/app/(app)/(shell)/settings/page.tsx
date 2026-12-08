@@ -175,7 +175,7 @@ export default function SettingsPage() {
           <ThemeSwitch className="max-w-sm" />
         </Section>
 
-        <Section id="profile" title="Profile" description="Update your details here without rebuilding your program or replacing anything you've customized.">
+        <Section id="profile" title="Profile">
           <ProfileEditor />
         </Section>
 
