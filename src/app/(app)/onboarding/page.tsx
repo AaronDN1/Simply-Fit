@@ -6,14 +6,15 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { ArrowLeft, ArrowRight, CalendarDays, Dumbbell, HeartPulse, Leaf, Mountain, Scale, Sparkles, Target, Timer, TrendingDown, TrendingUp, Utensils, Zap } from "lucide-react";
 import { Logo } from "@/components/logo";
-import { DayScale, DietPicks, Instrument, InstrumentRow, MealRhythm, PaceCards, ScaleSlider } from "@/components/app/intake-ui";
+import { DayScale, DietPicks, Instrument, InstrumentRow, MealRhythm, ScaleSlider } from "@/components/app/intake-ui";
 import { Button } from "@/components/ui/button";
 import { Choices, Field, Input, Segmented, Textarea } from "@/components/ui/field";
 import { useStore } from "@/lib/store";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
-import { kgToLb, lbToKg } from "@/lib/units";
 import { ageBlockMessage, isEligibleAge } from "@/lib/legal";
-import { GOAL_LABEL, generatePlan, paceOptions, usesMinorPlanLimits } from "@/lib/plan";
+import { GOAL_LABEL, generatePlan, rateBounds, recommendedLossLabel, recommendedGainLabel, usesMinorPlanLimits } from "@/lib/plan";
+import { kgToLb, lbToKg } from "@/lib/units";
+import { clamp, round } from "@/lib/utils";
 import { NutritionNotices } from "@/components/app/nutrition-notices";
 import { recommendedSplit, EQUIPMENT_LABEL } from "@/lib/workouts";
 import { useToast } from "@/components/ui/toast";
@@ -590,35 +591,20 @@ function PaceStep({
   toggle: <T extends string>(list: T[], v: T) => T[];
 }) {
   const directional = d.goal === "fat_loss" || d.goal === "muscle_gain";
-  const minor = usesMinorPlanLimits(Number(d.age));
-  // The same function the plan engine uses, so the pace shown here is the pace the plan sets.
   const body = commitBody(d);
-  const paces = directional ? paceOptions({ ...body, age: Number(body.age), heightCm: Number(body.heightCm), weightKg: Number(body.weightKg) }) : [];
+  const intake: Intake = { ...body, age: Number(body.age), heightCm: Number(body.heightCm), weightKg: Number(body.weightKg) };
+  const bounds = rateBounds(intake);
+  const maxKg = d.goal === "fat_loss" ? Math.abs(bounds.maxLoss) : bounds.maxGain;
   const lb = units.weight === "lb";
-  const DESCRIPTION: Record<string, string> = {
-    Gentle: "Easiest to sustain, most food",
-    Lean: "Minimal fat gain, slower",
-    Steady: "Recommended for most people",
-  };
-  const options = paces.map((o) => ({
-    value: o.kgPerWeek,
-    label: o.label,
-    description:
-      o.label !== "Faster"
-        ? DESCRIPTION[o.label]
-        : d.goal === "fat_loss"
-          ? o.capped
-            ? minor
-              ? "Fastest loss available before 18"
-              : "The fastest this plan will set"
-            : "Harder; best for shorter phases"
-          : "More food, some extra fat gain",
-  }));
-  const fmt = (kg: number) => `${(lb ? kgToLb(kg) : kg).toFixed(lb ? 1 : 2)} ${units.weight}/week`;
-  const fallback = options.find((o) => o.label === "Steady") ?? options[options.length - 1];
-  const selected = d.weeklyRateKg && options.length
-    ? options.reduce((best, o) => (Math.abs(o.value - d.weeklyRateKg) < Math.abs(best.value - d.weeklyRateKg) ? o : best), options[0])
-    : fallback;
+  const step = lb ? 0.1 : 0.05;
+  const steadyKg = clamp(d.goal === "fat_loss" ? intake.weightKg * 0.005 : intake.weightKg * 0.0025, 0, maxKg);
+  const [paceTouched, setPaceTouched] = useState(Boolean(d.weeklyRateChosen));
+  const magnitudeKg = clamp(paceTouched ? d.weeklyRateKg : steadyKg, 0, maxKg);
+  const sliderValue = lb ? Number(kgToLb(magnitudeKg).toFixed(1)) : Number(magnitudeKg.toFixed(2));
+  const maxDisplay = lb ? Number(kgToLb(maxKg).toFixed(1)) : Number(maxKg.toFixed(2));
+  const paceLabel = (kg: number) => (kg < 0.02 ? "Maintain" : `${(lb ? kgToLb(kg) : kg).toFixed(lb ? 1 : 2)} ${units.weight}/wk`);
+  const capLabel = d.goal === "fat_loss" ? recommendedLossLabel(units, intake.age) : recommendedGainLabel(intake, units);
+  const canPickPace = maxKg > 0.02;
 
   const PRIORITIES: { value: Priority; label: string; description: string; icon: React.ReactNode }[] = [
     { value: "more_food", label: "More food", description: "I'd rather walk more than eat less", icon: <Utensils className="size-4" /> },
@@ -629,16 +615,35 @@ function PaceStep({
 
   return (
     <>
-      {directional && options.length > 0 && selected && (
+      {directional && canPickPace && (
         <Field label={d.goal === "fat_loss" ? "How quickly would you like to lose weight?" : "How quickly would you like to gain?"}>
-          <PaceCards
-            value={selected.label}
-            onChange={(label) => set("weeklyRateKg", options.find((o) => o.label === label)!.value)}
-            options={options.map((o) => ({ id: o.label, label: o.label, figure: fmt(o.value), description: o.description }))}
-          />
+          <Instrument>
+            <InstrumentRow>
+              <ScaleSlider
+                label={d.goal === "fat_loss" ? "Weekly loss" : "Weekly gain"}
+                hint={`Maintenance is 0 · up to ${capLabel}/week`}
+                value={sliderValue}
+                display={paceLabel(magnitudeKg)}
+                min={0}
+                max={maxDisplay}
+                step={step}
+                onChange={(v) => {
+                  setPaceTouched(true);
+                  const kg = round(clamp(lb ? lbToKg(v) : v, 0, maxKg), 0.01);
+                  set("weeklyRateKg", kg);
+                  set("weeklyRateChosen", true);
+                }}
+                ticks={[
+                  { value: 0, label: "0" },
+                  { value: maxDisplay, label: String(maxDisplay) },
+                ]}
+              />
+            </InstrumentRow>
+          </Instrument>
+          {!paceTouched && <p className="mt-2 text-[13px] text-muted">The marker starts at a steady default. Drag it to the pace you want, including maintenance.</p>}
         </Field>
       )}
-      {directional && options.length === 0 && (
+      {directional && !canPickPace && (
         <p className="rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
           {d.goal === "fat_loss"
             ? "Your estimated maintenance is already at the lowest calories this plan will set, so there is no loss pace to choose. The plan will hold your weight steady."

@@ -22,6 +22,24 @@ describe("safeError", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     delete process.env.ERROR_ALERT_WEBHOOK;
+    delete process.env.ERROR_ALERT_EMAIL;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+  });
+
+  it("emails ERROR_ALERT_EMAIL via Resend when configured", async () => {
+    process.env.ERROR_ALERT_EMAIL = "ops@example.com";
+    process.env.RESEND_API_KEY = "re_test";
+    process.env.EMAIL_FROM = "Simply Fit <alerts@example.com>";
+    safeError("stripe webhook", new Error("customer missing"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.resend.com/emails",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining("ops@example.com"),
+      }),
+    );
   });
 
   it("posts a short redacted line when ERROR_ALERT_WEBHOOK is https", async () => {

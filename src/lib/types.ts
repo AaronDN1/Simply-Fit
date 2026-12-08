@@ -48,6 +48,8 @@ export interface Intake {
   customGoal: string;
   /** Desired weekly change magnitude in kg (always >= 0; direction comes from the goal). */
   weeklyRateKg: number;
+  /** Set in onboarding when the person picks a pace; distinguishes explicit maintenance (0) from the steady default. */
+  weeklyRateChosen?: boolean;
   priorities: Priority[];
 }
 

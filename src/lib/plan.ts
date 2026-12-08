@@ -369,7 +369,14 @@ export function defaultLevers(intake: Intake): PlanLevers {
 
   let rate = 0;
   if (dir !== 0) {
-    const requested = intake.weeklyRateKg || (dir < 0 ? intake.weightKg * 0.005 : intake.weightKg * 0.0025);
+    const requested =
+      intake.weeklyRateKg > 0
+        ? intake.weeklyRateKg
+        : intake.weeklyRateChosen
+          ? 0
+          : dir < 0
+            ? intake.weightKg * 0.005
+            : intake.weightKg * 0.0025;
     rate = dir * requested;
     if (p.has("more_food")) rate *= 0.75;
     if (p.has("faster")) rate *= 1.2;

@@ -6,7 +6,7 @@ Status: repo-side pieces are in place (Dec 7). External monitors and webhooks ar
 
 | Piece | Location | Purpose |
 | --- | --- | --- |
-| Error alerts | `src/lib/safe-log.ts` + `ERROR_ALERT_WEBHOOK` | Server errors post a short redacted JSON line (`scope`, `line`). Used by Stripe webhooks, admin audit failures, etc. |
+| Error alerts | `src/lib/safe-log.ts` + `ERROR_ALERT_EMAIL` (Resend) | Optional email to you; same inbox on phone and desktop. Optional `ERROR_ALERT_WEBHOOK` for a second destination. |
 | Liveness probe | `GET /api/health` | Returns `{ ok: true }` with `Cache-Control: no-store`. Use for uptime checks. |
 | Dependency updates | `.github/dependabot.yml` | Weekly npm and GitHub Actions PRs. |
 | CI audit | `.github/workflows/ci.yml` | `npm audit --audit-level=high` on every push/PR. |
@@ -14,11 +14,13 @@ Status: repo-side pieces are in place (Dec 7). External monitors and webhooks ar
 
 ## Configure outside the repo
 
-### Error alerts (`ERROR_ALERT_WEBHOOK`)
+### Error alerts (email — recommended)
 
-1. Create an incoming webhook in Slack, Discord, or similar (HTTPS only).
-2. Set `ERROR_ALERT_WEBHOOK` in Vercel production (and preview if you want).
-3. **Test:** temporarily call `safeError` from a throwaway route or trigger a known safe failure (e.g. misconfigured Stripe in a preview) and confirm one message arrives. Remove the test route afterward.
+1. In Vercel production, set **`ERROR_ALERT_EMAIL`** to your address (e.g. your Gmail).
+2. Ensure **`RESEND_API_KEY`** and **`EMAIL_FROM`** are already set (same as billing disable mail).
+3. **Test:** after deploy, trigger one safe server error in preview or wait for a real webhook failure; you should get one plain-text mail with **Where:** and **Detail:** lines only.
+
+Optional: set **`ERROR_ALERT_WEBHOOK`** to an HTTPS URL for a duplicate alert (Slack/Discord may need a formatter).
 
 ### Uptime (free tier)
 
@@ -103,7 +105,7 @@ Alert on two consecutive failures from multiple regions if your provider allows 
 
 - [ ] CI green on `main` (includes `npm audit --audit-level=high`).
 - [ ] Dependabot enabled on the GitHub repo (Settings → Code security).
-- [ ] `ERROR_ALERT_WEBHOOK` set in production; one test alert received.
+- [ ] `ERROR_ALERT_EMAIL` set in production (with Resend); one test alert received.
 - [ ] Uptime monitor on `/api/health` (and optionally `/login`).
 - [ ] Stripe webhook dashboard shows no sustained 4xx/5xx after deploy.
 - [ ] OpenAI budget alert configured.

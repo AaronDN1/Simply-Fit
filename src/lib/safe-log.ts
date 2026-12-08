@@ -1,3 +1,7 @@
+import "server-only";
+
+import { sendErrorAlertEmail } from "./mail";
+
 const SECRET = /(?:sk|rk)_(?:live|test)_[\w*]*|whsec_[\w*]*/gi;
 const ATTACHMENT = /data:[^;]{0,80};base64,[A-Za-z0-9+/=\s]{8,}/gi;
 
@@ -13,6 +17,7 @@ export function safeError(scope: string, error: unknown) {
   const message = raw.length > 180 || /data:|base64|sk_|rk_|whsec_/i.test(raw) ? "" : redact(raw);
   const line = [name, status, message].filter(Boolean).join(" ").slice(0, 200);
   console.error(`[${scope}]`, line);
+  void sendErrorAlertEmail(scope, line).catch(() => undefined);
   const hook = process.env.ERROR_ALERT_WEBHOOK;
   if (hook?.startsWith("https://")) {
     void fetch(hook, {
