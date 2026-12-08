@@ -1,5 +1,5 @@
-import type { EquipmentAccess, Intake, PlannedExercise, SetLog, Split, TrainingStyle, WorkoutDay, WorkoutLog } from "./types";
-import { uid, weekdayIndex } from "./utils";
+import type { EquipmentAccess, Intake, PlannedExercise, SetLog, Split, TrainingStyle, WorkoutDateMove, WorkoutDay, WorkoutLog } from "./types";
+import { uid, weekdayIndex, weekStart } from "./utils";
 
 export type Tool = "barbell" | "dumbbell" | "machine" | "cable" | "bodyweight" | "bench" | "pullup_bar" | "band" | "kettlebell";
 export type Pattern =
@@ -244,7 +244,28 @@ export function dayForDate(split: Split | null, date: string) {
     const index = Number.isFinite(elapsed) ? elapsed : 0;
     return split.days[((index % split.days.length) + split.days.length) % split.days.length] ?? null;
   }
-  return split.days[weekdayIndex(date)] ?? null;
+  if (!split.dateMoves?.length) return split.days[weekdayIndex(date)] ?? null;
+
+  const monday = weekStart(date);
+  const days = [...split.days];
+  for (const move of split.dateMoves) {
+    if (!weekMoveApplies(move, monday)) continue;
+    const from = weekdayIndex(move.from);
+    const to = weekdayIndex(move.to);
+    const workout = days[from];
+    const rest = days[to];
+    // Split edits or earlier moves can invalidate the pair. Skip the whole swap.
+    if (workout?.id !== move.workoutId || workout.isRest || rest?.id !== move.restId || !rest.isRest) continue;
+    days[from] = rest;
+    days[to] = workout;
+  }
+  return days[weekdayIndex(date)] ?? null;
+}
+
+function weekMoveApplies(move: WorkoutDateMove, monday: string) {
+  const trialMonday = weekStart(move.from);
+  return trialMonday === weekStart(move.to) && (trialMonday === monday ||
+    Boolean(move.repeatFrom && move.repeatFrom <= monday && (!move.repeatUntil || monday < move.repeatUntil)));
 }
 
 /* ---------------- Strength math ---------------- */

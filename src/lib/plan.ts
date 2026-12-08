@@ -102,6 +102,8 @@ const MINOR_GUIDELINE_FLOOR: Record<Intake["sex"], number> = {
 export const MAX_RECOMMENDED_LOSS_LB = 2;
 /** Fastest loss for ages 16 and 17. The calorie control cannot go past this either. */
 export const MINOR_MAX_RECOMMENDED_LOSS_LB = 1;
+/** Hard ceiling for a user-selected gain pace. Recommended gain remains body-size dependent. */
+export const MAX_GAIN_LB = 2.5;
 
 export function usesMinorPlanLimits(age: number) {
   return Number.isFinite(age) && age >= MIN_AGE && age < ADULT_AGE;
@@ -160,7 +162,7 @@ export function aggressiveLossMessage(units: Settings["units"], age = ADULT_AGE)
 
 /** About 0.5% of body weight per week. Past that, a larger share of the weight gained is fat. */
 export function recommendedGainKg(intake: Pick<Intake, "weightKg">) {
-  return round(intake.weightKg * 0.005, 0.01);
+  return Math.min(round(intake.weightKg * 0.005, 0.01), lbToKg(MAX_GAIN_LB));
 }
 
 export function recommendedGainLabel(intake: Intake, units: Settings["units"]) {
@@ -178,14 +180,14 @@ export function exceedsRecommendedGain(kgPerWeek: number, intake: Intake, units:
 }
 
 export function aggressiveGainMessage(intake: Intake, units: Settings["units"]) {
-  return `We don't recommend gaining faster than ${recommendedGainLabel(intake, units)} a week. Past that it isn't optimal, and more of the weight you gain will be fat than muscle.`;
+  return `A more muscle-focused pace for you is about ${recommendedGainLabel(intake, units)} a week or less. Faster gain is allowed, but research suggests the extra weight is more likely to be fat without a proportional increase in muscle or strength.`;
 }
 
-/** Bounds for the pace control, in kg (signed). Loss stops at 1 lb/week before 18, and 2 lb/week after. Gain stops near 0.5% of body weight. */
+/** Bounds for the pace control, in kg (signed). Gain has a 2.5 lb/week hard ceiling, separate from the recommendation. */
 export function rateBounds(intake: Pick<Intake, "age" | "weightKg">) {
   return {
     maxLoss: maxRecommendedLossKg(intake.age),
-    maxGain: recommendedGainKg(intake),
+    maxGain: lbToKg(MAX_GAIN_LB),
   };
 }
 
@@ -245,10 +247,15 @@ function resolveCalorieTarget(intake: Intake, maintenance: number, weeklyRateKg:
   const requested = maintenance + (weeklyRateKg * KCAL_PER_KG) / 7;
   const hard = minimumCalorieTarget(intake, maintenance);
   const floor = chosen ? hard : recommendedFloor(intake, maintenance);
+  const gainCeiling = floor10(maintenance + (lbToKg(MAX_GAIN_LB) * KCAL_PER_KG) / 7);
   let target = requested;
   let limit: Limit | null = null;
   if (target > MAX_CALORIES) {
     target = MAX_CALORIES;
+    limit = "ceiling";
+  }
+  if (target > gainCeiling) {
+    target = gainCeiling;
     limit = "ceiling";
   }
   // The floor is applied last so the ceiling can never push a 16- or 17-year-old past their limit.
@@ -303,7 +310,9 @@ export function limitNote(calc: PlanCalculation, target: number, rateKg: number,
     case "macros":
       return `The pace you asked for works out to ${asked}. The recommended plan is set at ${set} so protein, fat, and carbs can all stay at healthy minimums. You can still choose a faster pace on the My plan screen; it will carry a warning.`;
     case "ceiling":
-      return `The request works out to ${asked}, above the ${MAX_CALORIES.toLocaleString()} calorie maximum a plan can use, so the plan is set at ${set}.`;
+      return calc.requestedWeeklyRateKg > lbToKg(MAX_GAIN_LB)
+        ? `The request works out to ${asked}, above the ${MAX_GAIN_LB} lb/week gain limit, so the plan is set at ${set}.`
+        : `The request works out to ${asked}, above the ${MAX_CALORIES.toLocaleString()} calorie maximum a plan can use, so the plan is set at ${set}.`;
   }
 }
 
@@ -549,6 +558,27 @@ export function rebuildPlan(intake: Intake, plan: Plan, units?: Settings["units"
   return applyMacroTargets(intake, rebuilt, { proteinG: plan.proteinG, carbsG: plan.carbsG, fatG: plan.fatG }, units);
 }
 
+/**
+ * Recalculates estimates after profile answers change without replacing the person's saved plan
+ * levers, custom macros, or training split. A changed directional goal flips the existing pace;
+ * non-directional goals return to the goal's neutral/recomposition default.
+ */
+export function recalculatePlanForIntake(previous: Intake, intake: Intake, plan: Plan, units?: Settings["units"]): Plan {
+  let weeklyRateKg = plan.levers.weeklyRateKg;
+  if (previous.goal !== intake.goal) {
+    const direction = goalDirection(intake.goal);
+    if (direction === 0) weeklyRateKg = intake.goal === "recomp" ? defaultLevers(intake).weeklyRateKg : 0;
+    else {
+      const bounds = rateBounds(intake);
+      const magnitude = Math.abs(weeklyRateKg) > 0.01 ? Math.abs(weeklyRateKg) : Math.abs(defaultLevers(intake).weeklyRateKg);
+      weeklyRateKg = direction * clamp(magnitude, 0, direction < 0 ? Math.abs(bounds.maxLoss) : bounds.maxGain);
+    }
+  }
+  const rebuilt = buildPlan(intake, { ...plan.levers, weeklyRateKg }, { units, chosen: true });
+  if (!plan.macrosCustomized) return rebuilt;
+  return applyMacroTargets(intake, rebuilt, { proteinG: plan.proteinG, carbsG: plan.carbsG, fatG: plan.fatG }, units);
+}
+
 /** Show an out-of-policy legacy target at the current floor without overwriting the stored plan on read. */
 export function applyCurrentCalorieFloor(intake: Intake, plan: Plan, units: Settings["units"]) {
   if (!intake.heightCm || !intake.weightKg || !plan.levers) return plan;
@@ -581,19 +611,20 @@ export function applyMacroTargets(intake: Intake, plan: Plan, macros: MacroTarge
   const maintenance = maintenanceFrom(energyBreakdown(intake, plan.levers));
   const requested = round(caloriesForMacros(safe), 10);
   const lowest = minimumCalorieTarget(intake, maintenance);
+  const highest = Math.min(MAX_CALORIES, floor10(maintenance + (lbToKg(MAX_GAIN_LB) * KCAL_PER_KG) / 7));
   let limit: PlanCalculation["limit"] = null;
   if (requested < lowest) {
     // Below the lowest plan the macros are topped up with carbs. Protein and fat stay as typed.
     safe.carbsG += (lowest - caloriesForMacros(safe)) / 4;
     limit = holdsAtMaintenance(intake) ? "weight-stability" : "warning-line";
-  } else if (requested > MAX_CALORIES) {
-    const scale = MAX_CALORIES / requested;
+  } else if (requested > highest) {
+    const scale = highest / requested;
     safe.proteinG *= scale;
     safe.carbsG *= scale;
     safe.fatG *= scale;
     limit = "ceiling";
   }
-  const calorieTarget = clamp(round(caloriesForMacros(safe), 10), lowest, Math.max(lowest, MAX_CALORIES));
+  const calorieTarget = clamp(round(caloriesForMacros(safe), 10), lowest, Math.max(lowest, highest));
   // The pace is recomputed from the calories that will actually be used.
   const weeklyRateKg = round(((calorieTarget - maintenance) * 7) / KCAL_PER_KG, 0.01);
   const calculation: PlanCalculation = {

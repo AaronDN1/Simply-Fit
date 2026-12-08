@@ -46,6 +46,10 @@ export function weekdayIndex(s: string) {
   return (parseISODate(s).getDay() + 6) % 7;
 }
 
+export function weekStart(s: string) {
+  return addDays(s, -weekdayIndex(s));
+}
+
 export function lastNDays(n: number, end = todayISO()) {
   return Array.from({ length: n }, (_, i) => addDays(end, i - n + 1));
 }

@@ -13,7 +13,7 @@ import { useStore } from "@/lib/store";
 import type { Goal, Intake, Plan, Priority, Settings } from "@/lib/types";
 import { ADULT_AGE } from "@/lib/legal";
 import { onboardingBodyError } from "@/lib/onboarding-body";
-import { GOAL_LABEL, generatePlan, paceOptions, rateBounds, recommendedGainLabel, recommendedLossLabel, usesMinorPlanLimits } from "@/lib/plan";
+import { aggressiveGainMessage, exceedsRecommendedGain, GOAL_LABEL, generatePlan, paceOptions, rateBounds, recommendedGainLabel, recommendedLossLabel, usesMinorPlanLimits } from "@/lib/plan";
 import { kgToLb, lbToKg } from "@/lib/units";
 import { clamp, round } from "@/lib/utils";
 import { NutritionNotices } from "@/components/app/nutrition-notices";
@@ -577,6 +577,7 @@ function PaceStep({
   const maxDisplay = lb ? Number(kgToLb(maxKg).toFixed(1)) : Number(maxKg.toFixed(2));
   const paceLabel = (kg: number) => (kg < 0.02 ? "Maintain" : `${(lb ? kgToLb(kg) : kg).toFixed(lb ? 1 : 2)} ${units.weight}/wk`);
   const capLabel = d.goal === "fat_loss" ? recommendedLossLabel(units, intake.age) : recommendedGainLabel(intake, units);
+  const fastGain = d.goal === "muscle_gain" && exceedsRecommendedGain(magnitudeKg, intake, units);
   const hasPaceChoices = paces.length > 0;
   const DESCRIPTION: Record<string, string> = {
     Gentle: "Easiest to sustain, most food",
@@ -632,7 +633,7 @@ function PaceStep({
               <InstrumentRow>
                 <ScaleSlider
                   label="Fine-tune"
-                  hint={`Maintenance is 0 · up to ${capLabel}/week`}
+                  hint={d.goal === "muscle_gain" ? `Recommended: up to ${capLabel}/week · app limit ${maxDisplay} ${units.weight}/week` : `Maintenance is 0 · up to ${capLabel}/week`}
                   value={sliderValue}
                   display={paceLabel(magnitudeKg)}
                   min={0}
@@ -646,6 +647,11 @@ function PaceStep({
                 />
               </InstrumentRow>
             </Instrument>
+            {fastGain && (
+              <p role="alert" className="mt-3 rounded-r-2xl border-l-4 border-accent bg-accent-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-accent-strong">
+                {aggressiveGainMessage(intake, units)}
+              </p>
+            )}
           </div>
         </Field>
       )}

@@ -171,12 +171,24 @@ export interface WorkoutDay {
   exercises: PlannedExercise[];
 }
 
+export interface WorkoutDateMove {
+  from: string;
+  to: string;
+  workoutId: string;
+  restId: string;
+  /** Monday of the first recurring week. The original dates always remain a one-week trial. */
+  repeatFrom?: string;
+  /** Recurrence ends before this Monday. */
+  repeatUntil?: string;
+}
+
 /** A weekly split: days[0] is Monday … days[6] is Sunday. */
 export interface Split {
   id: string;
   name: string;
   source: "recommended" | "template" | "custom" | "ai";
   days: WorkoutDay[];
+  dateMoves?: WorkoutDateMove[];
   rotation?: {
     startDate: string;
     days: WorkoutDay[];
@@ -240,6 +252,10 @@ export interface Settings {
   legal: { acceptedAt: string | null; version: string | null; documents?: Partial<Record<"terms" | "privacy" | "ai_health_data", string>> };
   health: { appleHealth: HealthStatus; healthConnect: HealthStatus; lastSyncAt: string | null };
   savedMeals: SavedMeal[];
+  weeklyReviewDecision?: {
+    weekOf: string;
+    change?: { kind: "move" | "repeat"; workoutName: string; from: string; to: string; workoutId: string; trialFrom?: string };
+  };
   /** Filled from billing_accounts on load. Writes to the profile row drop these keys. */
   access?: AccountAccess;
   billing?: BillingState;

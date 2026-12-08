@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { energyBreakdown, generatePlan, maintenanceFrom, buildPlan } from "../src/lib/plan";
+import { aggressiveGainMessage, applyMacroTargets, energyBreakdown, generatePlan, maintenanceFrom, buildPlan, rateBounds, recalculatePlanForIntake, recommendedGainKg } from "../src/lib/plan";
 import { safeInternalPath } from "../src/lib/redirect";
 import type { Intake } from "../src/lib/types";
 import { kgToLb } from "../src/lib/units";
@@ -81,6 +81,39 @@ describe("plan safety", () => {
     expect(high.steps > 0 && high.lifestyle > 0).toBe(false);
     expect(low.steps + low.lifestyle).toBeGreaterThan(0);
     expect(maintenanceFrom(high)).toBeGreaterThan(maintenanceFrom(low));
+  });
+
+  it("allows a faster gain up to 2.5 lb/week while keeping the recommendation conservative", () => {
+    const body = intake({ goal: "muscle_gain", weightKg: 60, priorities: [] });
+    expect(kgToLb(rateBounds(body).maxGain)).toBeCloseTo(2.5, 5);
+    expect(kgToLb(recommendedGainKg(body))).toBeLessThan(1);
+    expect(aggressiveGainMessage(body, { weight: "lb", height: "imperial" })).toMatch(/fat.*without a proportional increase in muscle or strength/i);
+    const tooFast = buildPlan(body, { ...generatePlan(body).levers, weeklyRateKg: 5 }, { chosen: true });
+    expect(kgToLb(tooFast.levers.weeklyRateKg)).toBeLessThanOrEqual(2.5);
+    expect(text(tooFast)).toMatch(/2\.5 lb\/week gain limit/i);
+    const tooManyMacros = applyMacroTargets(body, generatePlan(body), { proteinG: 500, carbsG: 800, fatG: 300 });
+    expect(kgToLb(tooManyMacros.levers.weeklyRateKg)).toBeLessThanOrEqual(2.5);
+  });
+
+  it("recalculates changed body details without replacing saved plan levers", () => {
+    const before = intake({ goal: "muscle_gain", weightKg: 60, activityLevel: "light", priorities: [] });
+    const plan = buildPlan(before, { weeklyRateKg: 0.4, stepTarget: 9250, cardioMinutesPerWeek: 80, liftingDays: 4 }, { chosen: true });
+    const after = { ...before, age: 31, weightKg: 68, heightCm: 165, activityLevel: "moderate" as const };
+    const updated = recalculatePlanForIntake(before, after, plan, { weight: "lb", height: "imperial" });
+    expect(updated.levers.stepTarget).toBe(plan.levers.stepTarget);
+    expect(updated.levers.cardioMinutesPerWeek).toBe(80);
+    expect(updated.levers.liftingDays).toBe(4);
+    expect(updated.levers.weeklyRateKg).toBeCloseTo(plan.levers.weeklyRateKg, 2);
+    expect(updated.maintenanceCalories).not.toBe(plan.maintenanceCalories);
+  });
+
+  it("preserves user-set macros when profile estimates are refreshed", () => {
+    const before = intake({ goal: "muscle_gain", priorities: [] });
+    const custom = applyMacroTargets(before, generatePlan(before), { proteinG: 143, carbsG: 278, fatG: 71 });
+    const after = { ...before, weightKg: 65 };
+    const updated = recalculatePlanForIntake(before, after, custom, { weight: "lb", height: "imperial" });
+    expect(updated.macrosCustomized).toBe(true);
+    expect([updated.proteinG, updated.carbsG, updated.fatG]).toEqual([143, 278, 71]);
   });
 });
 

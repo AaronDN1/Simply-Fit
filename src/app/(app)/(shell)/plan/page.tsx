@@ -146,8 +146,8 @@ function PlanView() {
         title="My plan"
         description="Your targets, why they were set this way, and the levers you can still pull."
         action={
-          <Link href="/onboarding" className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium hover:border-line-strong">
-            <PencilLine className="size-4" /> Update my answers
+          <Link href="/settings#profile" className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium hover:border-line-strong">
+            <PencilLine className="size-4" /> Edit profile
           </Link>
         }
       />

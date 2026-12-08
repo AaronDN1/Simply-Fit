@@ -15,7 +15,8 @@ import { useStore } from "@/lib/store";
 import { apiPost } from "@/lib/api";
 import type { PlannedExercise, Split, WorkoutDay } from "@/lib/types";
 import { BASIC_TEMPLATES, EXERCISES, dayForDate, plannedFrom, recommendedSplit, rotationSummary, syncRotation, templateSplit, TOOLS_FOR } from "@/lib/workouts";
-import { cn, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
+import { cn, formatDay, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
+import { stopRecurringWorkoutMove } from "@/lib/weekly-review";
 import { useLaunchFeatures } from "@/components/providers";
 
 export function SplitEditor() {
@@ -63,6 +64,8 @@ export function SplitEditor() {
   const trainingDays = split.days.filter((d) => !d.isRest).length;
   const todayDay = dayForDate(split, todayISO());
   const todayLog = data.workouts.find((w) => w.date === todayISO());
+  const recurringMoves = split.rotation ? [] : (split.dateMoves ?? []).filter((move) => move.repeatFrom && !move.repeatUntil &&
+    split.days[weekdayIndex(move.from)]?.id === move.workoutId && split.days[weekdayIndex(move.to)]?.id === move.restId);
 
   return (
     <div>
@@ -105,48 +108,101 @@ export function SplitEditor() {
         </div>
       </div>
 
-      <div className="space-y-2">
+      {recurringMoves.length > 0 && (
+        <Card className="mb-5 p-4">
+          <p className="text-sm font-semibold">Weekly review schedule changes</p>
+          <p className="mt-1 text-[13px] text-muted">The split below is your base schedule. Training shows the scheduled days after these changes.</p>
+          <ul className="mt-2 divide-y divide-line">
+            {recurringMoves.map((move) => {
+              const workoutName = split.days[weekdayIndex(move.from)].name;
+              const stopping = stopRecurringWorkoutMove(move, data.workouts, todayISO());
+              return (
+                <li key={move.from} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="text-sm">{workoutName} every {WEEKDAYS[weekdayIndex(move.to)]}</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setSplit((current) => ({
+                      ...current,
+                      dateMoves: current.dateMoves?.map((entry) => entry === move ? stopping : entry),
+                    }))}
+                  >
+                    Stop repeating from {formatDay(stopping.repeatUntil!, { month: "short", day: "numeric" })}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-1 text-xs text-muted">Use Save training week to update your calendar.</p>
+        </Card>
+      )}
+
+      <div className="space-y-3">
         {split.days.map((d, i) => {
           const isOpen = openDay === i;
           return (
-            <Card key={d.id} className="overflow-hidden">
-              <button onClick={() => setOpenDay(isOpen ? null : i)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5" aria-expanded={isOpen}>
-                <span className="w-10 text-[12px] font-medium uppercase tracking-wide text-muted">{split.rotation ? `Day ${i + 1}` : WEEKDAYS[i]?.slice(0, 3)}</span>
-                <span className="min-w-0 flex-1">
-                  <span className={cn("block truncate text-[15px] font-medium", d.isRest && "text-muted")}>{d.isRest ? "Rest" : d.name}</span>
-                  {!d.isRest && <span className="block truncate text-[12px] text-muted">{d.exercises.length} exercises · {d.focus}</span>}
+            <Card key={d.id} className={cn("overflow-hidden transition-[border-color,box-shadow]", isOpen && "border-accent/30 shadow-[var(--shadow-lift)]")}>
+              <button onClick={() => setOpenDay(isOpen ? null : i)} className={cn("flex w-full items-center gap-3 px-4 py-4 text-left transition-colors sm:px-5", isOpen ? "bg-accent-tint" : "hover:bg-canvas/60")} aria-expanded={isOpen}>
+                <span className={cn("grid size-10 shrink-0 place-items-center rounded-full text-[11px] font-semibold uppercase tracking-wide", isOpen ? "bg-accent text-on-accent" : "bg-sunken text-muted")}>
+                  {split.rotation ? i + 1 : WEEKDAYS[i]?.slice(0, 2)}
                 </span>
-                <ChevronDown className={cn("size-4 text-faint transition-transform", isOpen && "rotate-180")} />
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block truncate text-[15px] font-semibold", d.isRest && "text-muted")}>{d.isRest ? "Rest & recovery" : d.name}</span>
+                  {!d.isRest && <span className="block truncate text-[12px] text-muted">{d.exercises.length} exercises · {d.focus}</span>}
+                  {d.isRest && <span className="block text-[12px] text-muted">No workout scheduled</span>}
+                </span>
+                <ChevronDown className={cn("size-4 text-muted transition-transform", isOpen && "rotate-180 text-accent")} />
               </button>
               <AnimatePresence initial={false}>
                 {isOpen && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: "spring", stiffness: 380, damping: 38 }} className="overflow-hidden">
-                    <div className="space-y-3 border-t border-line px-4 py-4 sm:px-5">
-                      <div className="rounded-xl border border-line px-3">
+                    <div className="space-y-5 border-t border-line bg-canvas/35 px-4 py-5 sm:px-5">
+                      <div className="rounded-2xl border border-line bg-surface px-3.5">
                         <Toggle checked={d.isRest} onChange={(v) => setDay(i, { isRest: v, name: v ? "Rest" : d.name === "Rest" ? "Training day" : d.name })} label="Rest day" />
                       </div>
                       {!d.isRest && (
                         <>
-                          <div className="grid gap-2 sm:grid-cols-2">
-                            <Input value={d.name} onChange={(e) => setDay(i, { name: e.target.value })} aria-label="Day name" placeholder="Day name" />
-                            <Input value={d.focus} onChange={(e) => setDay(i, { focus: e.target.value })} aria-label="Focus" placeholder="Focus (e.g. Chest & back)" />
+                          <div>
+                            <p className="text-[13px] font-semibold">Session details</p>
+                            <p className="mb-2 text-[12px] text-muted">Name the workout and describe its main focus.</p>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <label>
+                                <span className="mb-1 block text-[11px] font-medium text-muted">Workout name</span>
+                                <Input value={d.name} onChange={(e) => setDay(i, { name: e.target.value })} aria-label="Day name" placeholder="Day name" />
+                              </label>
+                              <label>
+                                <span className="mb-1 block text-[11px] font-medium text-muted">Training focus</span>
+                                <Input value={d.focus} onChange={(e) => setDay(i, { focus: e.target.value })} aria-label="Focus" placeholder="Focus (e.g. Chest & back)" />
+                              </label>
+                            </div>
                           </div>
-                          <ul className="space-y-2">
+                          <div>
+                            <div className="mb-2 flex items-end justify-between gap-3">
+                              <div>
+                                <p className="text-[13px] font-semibold">Exercises</p>
+                                <p className="text-[12px] text-muted">Set the order, targets, and rest.</p>
+                              </div>
+                              <span className="rounded-full bg-sunken px-2.5 py-1 text-[11px] font-medium text-muted">{d.exercises.length} total</span>
+                            </div>
+                          <ul className="space-y-3">
                             {d.exercises.map((e, idx) => (
-                              <li key={e.id} className="rounded-xl border border-line p-3">
+                              <li key={e.id} className="rounded-2xl border border-line bg-surface p-3 sm:p-4">
                                 <div className="flex items-center gap-2">
-                                  <Input value={e.name} onChange={(ev) => setEx(i, e.id, { name: ev.target.value })} className="h-9 flex-1 text-[14px] font-medium" aria-label="Exercise name" />
-                                  <button disabled={idx === 0} onClick={() => move(i, idx, -1)} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken disabled:opacity-30" aria-label="Move up">
-                                    <ArrowUp className="size-3.5" />
-                                  </button>
-                                  <button disabled={idx === d.exercises.length - 1} onClick={() => move(i, idx, 1)} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken disabled:opacity-30" aria-label="Move down">
-                                    <ArrowDown className="size-3.5" />
-                                  </button>
-                                  <button onClick={() => setDay(i, { exercises: d.exercises.filter((x) => x.id !== e.id) })} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-clay" aria-label="Remove exercise">
-                                    <Trash2 className="size-3.5" />
-                                  </button>
+                                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-sunken text-[11px] font-semibold text-muted">{idx + 1}</span>
+                                  <Input value={e.name} onChange={(ev) => setEx(i, e.id, { name: ev.target.value })} className="h-10 min-w-0 flex-1 text-[14px] font-medium" aria-label="Exercise name" />
+                                  <div className="flex shrink-0 rounded-lg border border-line bg-canvas">
+                                    <button disabled={idx === 0} onClick={() => move(i, idx, -1)} className="grid size-8 place-items-center rounded-l-lg text-muted hover:bg-sunken disabled:opacity-30" aria-label="Move up">
+                                      <ArrowUp className="size-3.5" />
+                                    </button>
+                                    <button disabled={idx === d.exercises.length - 1} onClick={() => move(i, idx, 1)} className="grid size-8 place-items-center text-muted hover:bg-sunken disabled:opacity-30" aria-label="Move down">
+                                      <ArrowDown className="size-3.5" />
+                                    </button>
+                                    <button onClick={() => setDay(i, { exercises: d.exercises.filter((x) => x.id !== e.id) })} className="grid size-8 place-items-center rounded-r-lg text-muted hover:bg-clay-soft hover:text-clay" aria-label="Remove exercise">
+                                      <Trash2 className="size-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="mt-2 grid grid-cols-5 gap-1.5">
+                                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
                                   {(
                                     [
                                       ["sets", "Sets"],
@@ -157,24 +213,29 @@ export function SplitEditor() {
                                     ] as const
                                   ).map(([k, l]) => (
                                     <label key={k} className="block">
-                                      <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-faint">{l}</span>
+                                      <span className="mb-1 block text-[10px] font-medium uppercase tracking-wide text-faint">{l}</span>
                                       <input
                                         type="number"
                                         inputMode="decimal"
                                         value={e[k]}
                                         onChange={(ev) => setEx(i, e.id, { [k]: Number(ev.target.value) || 0 })}
-                                        className="h-9 w-full rounded-lg border border-line bg-surface text-center text-[14px] tabular outline-none focus:border-accent"
+                                        className="h-10 w-full rounded-xl border border-line bg-canvas/60 text-center text-[14px] tabular outline-none transition-colors focus:border-accent"
                                       />
                                     </label>
                                   ))}
                                 </div>
-                                <Input value={e.notes} onChange={(ev) => setEx(i, e.id, { notes: ev.target.value })} placeholder="Notes (optional)" className="mt-2 h-9 text-[13px]" aria-label="Notes" />
+                                <Input value={e.notes} onChange={(ev) => setEx(i, e.id, { notes: ev.target.value })} placeholder="Add a cue or note (optional)" className="mt-3 h-10 bg-canvas/60 text-[13px]" aria-label="Notes" />
                               </li>
                             ))}
                           </ul>
-                          <Button variant="secondary" size="sm" onClick={() => setPicker(i)}>
-                            <Plus className="size-3.5" /> Add exercise
-                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => setPicker(i)}
+                            className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong bg-surface py-3 text-[13px] font-medium text-muted transition-colors hover:border-accent hover:bg-accent-tint hover:text-accent"
+                          >
+                            <Plus className="size-4" /> Add exercise
+                          </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -264,7 +325,7 @@ function ExercisePicker({ open, onClose, onPick, equipment }: { open: boolean; o
   );
 }
 
-function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onClose: () => void; current: Split; onApply: (s: Split) => Promise<void> | void }) {
+export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onClose: () => void; current: Split; onApply: (s: Split) => Promise<void> | void }) {
   const { data, mode } = useStore();
   const toast = useToast();
   const [text, setText] = useState("");

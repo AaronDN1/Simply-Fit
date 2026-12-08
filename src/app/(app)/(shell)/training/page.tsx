@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronRight, Dumbbell, Moon, TrendingUp } from "lucide-react";
+import { ChevronRight, Dumbbell, Moon, Sparkles, TrendingUp } from "lucide-react";
 import { Card, Empty, PageHeader } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/field";
 import { Sparkline } from "@/components/ui/data";
@@ -9,18 +9,23 @@ import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { WorkoutLogger } from "@/components/app/workout-logger";
 import { WorkoutCheckoff } from "@/components/app/workout-checkoff";
-import { SplitEditor } from "@/components/app/split-editor";
+import { AiSplitSheet, SplitEditor } from "@/components/app/split-editor";
 import { useStore } from "@/lib/store";
-import { dayForDate, exerciseHistory, trainedExercises } from "@/lib/workouts";
+import { dayForDate, exerciseHistory, syncRotation, trainedExercises } from "@/lib/workouts";
 import { displayWeight } from "@/lib/units";
 import { workoutCompletion } from "@/lib/stats";
 import { addDays, cn, formatDay, todayISO, WEEKDAYS, weekdayIndex } from "@/lib/utils";
+import { useLaunchFeatures } from "@/components/providers";
+import { useToast } from "@/components/ui/toast";
 
 type Tab = "today" | "split" | "history";
 
 export default function TrainingPage() {
-  const { data } = useStore();
+  const { data, mode, updateProfile } = useStore();
+  const { hostedAi } = useLaunchFeatures();
+  const toast = useToast();
   const [tab, setTab] = useState<Tab>("today");
+  const [todayAi, setTodayAi] = useState(false);
   const date = todayISO();
   const split = data.profile.split;
   const scheduled = dayForDate(split, date);
@@ -56,40 +61,65 @@ export default function TrainingPage() {
       />
 
       {tab === "today" && (
-        <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-          <div>
-            {day && !day.isRest ? (
-              <div className="space-y-3">
-                <div className="flex justify-end">
-                  <WorkoutCheckoff day={day} log={log} />
-                </div>
-                <WorkoutLogger key={day.id + (log?.id ?? "")} day={day} log={log} />
-              </div>
-            ) : (
-              <Card>
-                <Empty
-                  icon={<Moon className="size-5" />}
-                  title="Rest day"
-                  body="Recovery is where training turns into progress. A walk, some stretching, and a good night's sleep are the plan."
-                  action={
-                    split && (
-                      <div className="flex flex-wrap justify-center gap-2">
-                        {split.days
-                          .filter((d) => !d.isRest)
-                          .slice(0, 3)
-                          .map((d) => (
-                            <Button key={d.id} variant="secondary" size="sm" onClick={() => setOverride(d.id)}>
-                              Train {d.name} anyway
-                            </Button>
-                          ))}
-                      </div>
-                    )
-                  }
-                />
-              </Card>
+        <div>
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-muted">Today&apos;s training</p>
+              <p className="mt-1 text-[14px] text-ink-soft">{formatDay(date, { weekday: "long", month: "long", day: "numeric" })}</p>
+            </div>
+            {(mode === "demo" || hostedAi) && split && (
+              <Button variant="quiet" size="sm" onClick={() => setTodayAi(true)}>
+                <Sparkles className="size-3.5" /> Adjust with AI
+              </Button>
             )}
           </div>
-          <WeekStrip />
+          <div className="grid items-stretch gap-5 lg:grid-cols-2">
+            <div>
+              {day && !day.isRest ? (
+                <div className="space-y-3">
+                  <div className="flex justify-end">
+                    <WorkoutCheckoff day={day} log={log} />
+                  </div>
+                  <WorkoutLogger key={day.id + (log?.id ?? "")} day={day} log={log} />
+                </div>
+              ) : (
+                <Card className="h-full">
+                  <Empty
+                    icon={<Moon className="size-5" />}
+                    title="Rest day"
+                    body="Recovery is where training turns into progress. A walk, some stretching, and a good night's sleep are the plan."
+                    action={
+                      split && (
+                        <div className="flex flex-wrap justify-center gap-2">
+                          {split.days
+                            .filter((d) => !d.isRest)
+                            .slice(0, 3)
+                            .map((d) => (
+                              <Button key={d.id} variant="secondary" size="sm" onClick={() => setOverride(d.id)}>
+                                Train {d.name} anyway
+                              </Button>
+                            ))}
+                        </div>
+                      )
+                    }
+                  />
+                </Card>
+              )}
+            </div>
+            <WeekStrip />
+          </div>
+          {split && (
+            <AiSplitSheet
+              open={todayAi}
+              onClose={() => setTodayAi(false)}
+              current={split}
+              onApply={async (nextSplit) => {
+                const next = syncRotation(nextSplit.rotation ? { ...nextSplit, rotation: { ...nextSplit.rotation, startDate: todayISO(), days: nextSplit.days } } : nextSplit);
+                await updateProfile({ split: next });
+                toast("AI training plan saved");
+              }}
+            />
+          )}
         </div>
       )}
       {tab === "split" && <SplitEditor />}
@@ -108,9 +138,12 @@ function WeekStrip() {
         const iso = addDays(todayISO(), offset);
         return { d: dayForDate(split, iso), iso, label: offset === 0 ? "Today" : WEEKDAYS[weekdayIndex(iso)].slice(0, 3), current: offset === 0 };
       })
-    : split.days.map((d, i) => ({ d, iso: addDays(todayISO(), i - today), label: WEEKDAYS[i].slice(0, 3), current: i === today }));
+    : split.days.map((_, i) => {
+        const iso = addDays(todayISO(), i - today);
+        return { d: dayForDate(split, iso), iso, label: WEEKDAYS[i].slice(0, 3), current: i === today };
+      });
   return (
-    <Card className="self-start p-5">
+    <Card className="h-full p-5">
       <p className="mb-3 text-[15px] font-semibold tracking-tight">This week</p>
       <ul className="space-y-1">
         {entries.map(({ d, iso, label, current }) => {

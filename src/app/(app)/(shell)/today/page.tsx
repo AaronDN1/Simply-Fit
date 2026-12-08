@@ -18,7 +18,8 @@ import { readinessAdvice, readinessScore } from "@/lib/plan";
 import { HEALTH_SYNC_UI, nativeBridge } from "@/lib/health";
 import { mealForTime } from "@/lib/foods";
 import { WorkoutCheckoff } from "@/components/app/workout-checkoff";
-import { cn, formatDay, greeting, lastNDays, todayISO } from "@/lib/utils";
+import { WeeklyReviewPrompt } from "@/components/app/weekly-review";
+import { cn, formatDay, greeting, lastNDays, todayISO, toISODate } from "@/lib/utils";
 
 type DetailKey = "workout" | "cardio" | "steps" | "sleep" | "weight" | "recovery";
 
@@ -131,6 +132,8 @@ export default function TodayPage() {
           {name ? `, ${name}` : ""}.
         </h1>
       </header>
+
+      <WeeklyReviewPrompt date={toISODate(now)} />
 
       <div className="grid items-start gap-4 lg:grid-cols-2 lg:items-stretch">
         {/* Today's plan sits beside nutrition so both read in one glance. */}

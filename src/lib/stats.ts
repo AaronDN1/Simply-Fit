@@ -1,6 +1,5 @@
-import type { CardioEntry, DailyLog, FoodEntry, Plan, Profile, Settings, Split, WorkoutLog } from "./types";
+import type { CardioEntry, DailyLog, FoodEntry, Plan, Profile, Split, WorkoutLog } from "./types";
 import { addDays, lastNDays, toISODate, todayISO, weekdayIndex } from "./utils";
-import { displayWeight } from "./units";
 import { dayForDate, trainedExercises, exerciseHistory } from "./workouts";
 
 export interface DayTotals {
@@ -196,63 +195,4 @@ export function projectGoal(profile: Profile, daily: DailyLog[]) {
   if (!pace || Math.sign(pace) !== Math.sign(diff)) return { reached: false as const, weeks: null, basis: "plan" as const, current, goal };
   const weeks = Math.ceil(Math.abs(diff / pace));
   return { reached: false as const, weeks, basis: usable ? ("trend" as const) : ("plan" as const), current, goal };
-}
-
-/** A short, plain-language, non-judgmental weekly review. */
-export function weeklyReview(
-  profile: Profile,
-  data: { foods: FoodEntry[]; cardio: CardioEntry[]; daily: DailyLog[]; workouts: WorkoutLog[] },
-  units: Settings["units"]
-) {
-  const plan = profile.plan;
-  const lines: { title: string; body: string }[] = [];
-  const n = nutritionAdherence(data.foods, plan, 7);
-  const w = workoutCompletion(data.workouts, profile.split, 7, profile.onboardedAt);
-  const steps = average(stepSeries(data.daily, 7));
-  const sleep = average(sleepSeries(data.daily, 7));
-  const trend = weightTrend(data.daily);
-
-  const wins: string[] = [];
-  if (w.completed) wins.push(`${w.completed} workout${w.completed === 1 ? "" : "s"} completed`);
-  if (n.proteinHit >= 4) wins.push(`protein target hit ${n.proteinHit} days`);
-  if (plan && steps && steps >= plan.levers.stepTarget * 0.95) wins.push(`steps averaged ${Math.round(steps).toLocaleString()}`);
-  if (plan && sleep && sleep >= plan.sleepTargetHours - 0.25) wins.push(`sleep averaged ${sleep.toFixed(1)} h`);
-  lines.push({
-    title: "What went well",
-    body: wins.length
-      ? `${capitalize(wins.join(", "))}. That's the kind of consistency that compounds.`
-      : "This week was light on logged data. That's okay. Logging even a few meals and one workout next week will make the picture clearer.",
-  });
-
-  if (trend == null) {
-    lines.push({
-      title: "Weight trend",
-      body: "Not enough data for a weight trend yet. It appears after four weigh-ins spread over at least two weeks.",
-    });
-  } else if (plan) {
-    const t = displayWeight(trend, units, 2);
-    const p = plan.levers.weeklyRateKg;
-    const diff = trend - p;
-    let body = `Your weigh-ins are moving about ${t > 0 ? "+" : ""}${t} ${units.weight}/week. `;
-    if (Math.abs(diff) < 0.15) body += "That's right in line with your plan.";
-    else if ((p < 0 && trend > p) || (p > 0 && trend < p))
-      body += "That's a bit slower than planned. Water and digestion can mask progress for a week or two, so give it another week before changing anything.";
-    else body += "That's a bit faster than planned. If energy or training feels flat, adding ~100–150 calories is a reasonable move.";
-    lines.push({ title: "Weight trend", body });
-  }
-
-  const focus: string[] = [];
-  if (plan && n.logged >= 3 && n.proteinHit < 4) focus.push(`build meals around a protein source to reach ${plan.proteinG} g more often`);
-  if (w.scheduled && w.completed < w.scheduled) focus.push(`protect ${w.scheduled - w.completed === 1 ? "one more" : "a couple more"} training session${w.scheduled - w.completed === 1 ? "" : "s"}. Shorter workouts still count`);
-  if (plan && sleep && sleep < plan.sleepTargetHours - 0.5) focus.push(`move bedtime 20–30 minutes earlier`);
-  if (plan && steps && steps < plan.levers.stepTarget * 0.8) focus.push(`add a 10-minute walk after one meal a day`);
-  lines.push({
-    title: "One focus for next week",
-    body: focus.length ? `${capitalize(focus[0])}.` : "Keep doing what you're doing. No changes needed.",
-  });
-  return lines;
-}
-
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }

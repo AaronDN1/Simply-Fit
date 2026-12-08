@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Apple, ArrowRight, Download, LogOut, Smartphone } from "lucide-react";
+import { Apple, Download, LogOut, Smartphone } from "lucide-react";
 import { ThemeSwitch } from "@/components/theme";
 import { Badge, Card, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Segmented, UnitInput } from "@/components/ui/field";
+import { Field, Input, Segmented } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
@@ -17,12 +17,11 @@ import { LegalLinks, SupportEmail } from "@/components/legal/document";
 import { AI_NOTICE_COPY } from "@/lib/legal";
 import { useLaunchFeatures } from "@/components/providers";
 import { rebuildPlan } from "@/lib/plan";
-import { goalWeightFlags } from "@/lib/nutrition-policy";
-import { FlagRow } from "@/components/app/nutrition-notices";
-import { displayWeight, inputWeightToKg } from "@/lib/units";
 import type { Settings } from "@/lib/types";
 import { addDays, cn, todayISO, uid } from "@/lib/utils";
 import { SubscriptionPanel } from "@/components/billing/subscription-panel";
+import { ProfileEditor } from "@/components/app/profile-editor";
+import { MealRhythm } from "@/components/app/intake-ui";
 
 const DIETS = ["Vegetarian", "Vegan", "Pescatarian", "Halal", "Kosher", "Gluten-free", "Dairy-free", "Lower carb"];
 
@@ -52,11 +51,9 @@ export default function SettingsPage() {
   const { hostedAi } = useLaunchFeatures();
   const { profile } = data;
   const settings = profile.settings;
-  const [name, setName] = useState(profile.displayName);
   const [email, setEmail] = useState(profile.email);
   const [password, setPassword] = useState("");
   const [providers, setProviders] = useState<string[]>([]);
-  const [goalWeight, setGoalWeight] = useState<number | "">(profile.intake?.goalWeightKg ? displayWeight(profile.intake.goalWeightKg, settings.units) : "");
   const [allergies, setAllergies] = useState(profile.intake?.allergies ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -115,7 +112,6 @@ export default function SettingsPage() {
 
   function setUnits(units: Settings["units"]) {
     updateProfile((p) => ({ settings: { ...p.settings, units }, plan: p.intake && p.plan ? rebuildPlan(p.intake, p.plan, units) : p.plan }));
-    if (goalWeight !== "" && profile.intake?.goalWeightKg) setGoalWeight(displayWeight(profile.intake.goalWeightKg, units));
   }
 
   async function connectHealth(platform: HealthPlatform) {
@@ -179,15 +175,8 @@ export default function SettingsPage() {
           <ThemeSwitch className="max-w-sm" />
         </Section>
 
-        <Section title="Profile">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== profile.displayName && run("name", () => updateProfile({ displayName: name.trim() }), "Name updated")} />
-            </Field>
-          </div>
-          <Link href="/onboarding" className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-medium text-accent hover:underline">
-            Update age, height, weight, and training details <ArrowRight className="size-3.5" />
-          </Link>
+        <Section id="profile" title="Profile" description="Update your details here without rebuilding your program or replacing anything you've customized.">
+          <ProfileEditor />
         </Section>
 
         <Section title="Account" description="Email, password, and sign-in methods.">
@@ -335,35 +324,11 @@ export default function SettingsPage() {
           <Field label="Allergies or foods you avoid" className="mt-4">
             <Input value={allergies} onChange={(e) => setAllergies(e.target.value)} onBlur={() => intake && allergies !== intake.allergies && run("allergies", () => updateProfile({ intake: { ...intake, allergies } }), "Saved")} />
           </Field>
-        </Section>
-
-        <Section title="Goals and plan">
-          <div className="space-y-4">
-            <form
-              className="flex items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!intake) return;
-                run("goal", () => updateProfile({ intake: { ...intake, goalWeightKg: goalWeight === "" ? null : inputWeightToKg(goalWeight, settings.units) } }), "Goal weight saved");
-              }}
-            >
-              <Field label="Goal weight" hint="Optional" className="max-w-[220px] flex-1">
-                <UnitInput value={goalWeight} onChange={setGoalWeight} unit={settings.units.weight} />
-              </Field>
-              <Button type="submit" variant="secondary" className="mb-[22px] h-11" loading={busy === "goal"}>
-                Save
-              </Button>
-            </form>
-            {intake && goalWeightFlags(intake).map((flag) => <FlagRow key={flag.id} flag={flag} />)}
-            <div className="flex flex-wrap gap-2">
-              <Link href="/plan" className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
-                Adjust my plan
-              </Link>
-              <Link href="/onboarding" className="inline-flex h-10 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium hover:border-line-strong">
-                Change my goal
-              </Link>
-            </div>
-          </div>
+          {intake && (
+            <Field label="Meal rhythm" className="mt-4">
+              <MealRhythm value={intake.mealStructure} onChange={(mealStructure) => void run("meal-structure", () => updateProfile({ intake: { ...intake, mealStructure } }), "Meal rhythm updated")} />
+            </Field>
+          )}
         </Section>
 
         <Section id="subscription" title="Subscription" description="The plan you have stays put. Choose another one to open Stripe and confirm the change, the card, or a cancellation.">

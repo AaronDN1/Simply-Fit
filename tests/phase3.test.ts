@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { loadNewestFirst } from "../src/lib/account-export";
 import { foodMealRows } from "../src/lib/meal-log";
-import { plannedCardioOn, plannedCardioWeek, weeklyReview, weightTrend } from "../src/lib/stats";
+import { plannedCardioOn, plannedCardioWeek, weightTrend } from "../src/lib/stats";
 import { dayForDate, rotationSummary, syncRotation } from "../src/lib/workouts";
-import type { DailyLog, FoodEntry, Plan, Profile, Split, WorkoutDay } from "../src/lib/types";
-import { addDays, todayISO } from "../src/lib/utils";
+import { buildWeeklyReview } from "../src/lib/weekly-review";
+import { defaultSettings, type DailyLog, type FoodEntry, type Plan, type Profile, type Split, type WorkoutDay } from "../src/lib/types";
+import { addDays } from "../src/lib/utils";
 
 function day(name: string, isRest = false): WorkoutDay {
   return { id: name, name, focus: name, isRest, exercises: [] };
@@ -70,12 +71,9 @@ describe("weight trend", () => {
   });
 
   it("says the weekly review does not have enough data", () => {
-    const lines = weeklyReview(
-      { plan: null, split: null, onboardedAt: null } as Profile,
-      { foods: [], cardio: [], daily: [log(todayISO(), 80)], workouts: [] },
-      { weight: "kg", height: "metric" },
-    );
-    expect(lines.find((line) => line.title === "Weight trend")?.body).toContain("Not enough data");
+    const profile = { plan: null, split: null, onboardedAt: null, settings: defaultSettings } as Profile;
+    const review = buildWeeklyReview({ profile, foods: [], cardio: [], daily: [log("2026-11-28", 80)], workouts: [] }, end);
+    expect(review.weightTrendKg).toBeNull();
   });
 });
 

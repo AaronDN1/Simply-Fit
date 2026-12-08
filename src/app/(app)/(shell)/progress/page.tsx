@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { Dumbbell, Flag, Footprints, Moon, Scale, Soup, Sparkles, Timer } from "lucide-react";
+import { Dumbbell, Flag, Footprints, Moon, Scale, Soup, Timer } from "lucide-react";
 import { Card, PageHeader, SectionTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/field";
 import { Bar, MiniBars, Ring, Sparkline } from "@/components/ui/data";
 import { WeightForm } from "@/components/app/quick-log";
+import { WeeklyReviewCard } from "@/components/app/weekly-review";
 import { useStore } from "@/lib/store";
 import {
   average,
@@ -16,7 +17,6 @@ import {
   sleepSeries,
   stepSeries,
   strengthHighlights,
-  weeklyReview,
   weightSeries,
   weightTrend,
   workoutCompletion,
@@ -41,7 +41,6 @@ export default function ProgressPage() {
   const sleep = sleepSeries(data.daily, 14);
   const cardio = lastNDays(14).map((d) => cardioMinutesOn(data.cardio, d));
   const strength = strengthHighlights(data.workouts, 4);
-  const review = weeklyReview(data.profile, data, units);
   const stepDays = steps.filter((s) => s != null && plan && s >= plan.levers.stepTarget).length;
   const loggedSteps = steps.filter((s) => s != null).length;
 
@@ -104,17 +103,7 @@ export default function ProgressPage() {
             )}
           </Card>
 
-          <Card className="p-5 sm:p-6">
-            <SectionTitle title="Weekly review" action={<Sparkles className="size-4 text-accent" />} />
-            <div className="space-y-4">
-              {review.map((r, i) => (
-                <motion.div key={r.title} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
-                  <p className="text-[12px] font-medium uppercase tracking-[0.1em] text-muted">{r.title}</p>
-                  <p className="mt-1 text-[15px] leading-relaxed">{r.body}</p>
-                </motion.div>
-              ))}
-            </div>
-          </Card>
+          <WeeklyReviewCard />
         </div>
       </div>
 
