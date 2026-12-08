@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Dumbbell, Footprints, Info, Moon, PencilLine, RotateCcw, Sparkles, Timer } from "lucide-react";
+import { ArrowRight, ChevronDown, Dumbbell, Footprints, Info, Moon, PencilLine, RotateCcw, Sparkles, Timer } from "lucide-react";
 import { Badge, Card, PageHeader, SectionTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/field";
@@ -34,6 +34,7 @@ function PlanView() {
   );
   const [saving, setSaving] = useState(false);
   const [assumptions, setAssumptions] = useState<string[]>([]);
+  const [whyOpen, setWhyOpen] = useState(true);
 
   useEffect(() => {
     if (!welcome) return;
@@ -206,31 +207,53 @@ function PlanView() {
             </div>
           </Card>
 
-          <Card className="p-5 sm:p-7">
-            <SectionTitle title="Why this plan" />
-            <ul className="space-y-3">
-              {shown.explanation.map((e, i) => (
-                <li key={i} className="flex gap-3 text-[15px] leading-relaxed text-ink-soft">
-                  <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />
-                  {e}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 border-t border-line pt-5">
-              <SectionTitle title="Recovery" />
-              <ul className="space-y-2.5">
-                {shown.recovery.map((e, i) => (
-                  <li key={i} className="flex gap-3 text-[14px] leading-relaxed text-muted">
-                    <span className="mt-2 size-1 shrink-0 rounded-full bg-faint" />
-                    {e}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <p className="mt-6 flex gap-2 rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
-              <Info className="mt-0.5 size-4 shrink-0" />
-              Estimates are a starting point, not medical advice. After 2–3 weeks your real weight trend tells us more than any formula. We'll suggest adjustments.
-            </p>
+          <Card className="overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setWhyOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left sm:px-7 sm:py-5"
+              aria-expanded={whyOpen}
+            >
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">Why this plan</h2>
+              <ChevronDown className={cn("size-4 shrink-0 text-faint transition-transform", whyOpen && "rotate-180")} />
+            </button>
+            <AnimatePresence initial={false}>
+              {whyOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 38 }}
+                  className="overflow-hidden"
+                >
+                  <div className="border-t border-line px-5 pb-5 pt-4 sm:px-7 sm:pb-7">
+                    <ul className="space-y-3">
+                      {shown.explanation.map((e, i) => (
+                        <li key={i} className="flex gap-3 text-[15px] leading-relaxed text-ink-soft">
+                          <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />
+                          {e}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-6 border-t border-line pt-5">
+                      <SectionTitle title="Recovery" className="mb-2" />
+                      <ul className="space-y-2.5">
+                        {shown.recovery.map((e, i) => (
+                          <li key={i} className="flex gap-3 text-[14px] leading-relaxed text-muted">
+                            <span className="mt-2 size-1 shrink-0 rounded-full bg-faint" />
+                            {e}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <p className="mt-6 flex gap-2 rounded-2xl bg-sunken/70 px-4 py-3 text-[13px] leading-relaxed text-muted">
+                      <Info className="mt-0.5 size-4 shrink-0" />
+                      Estimates are a starting point, not medical advice. After 2–3 weeks your real weight trend tells us more than any formula. We'll suggest adjustments.
+                    </p>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </Card>
         </div>
 
