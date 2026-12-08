@@ -34,7 +34,7 @@ function PlanView() {
   );
   const [saving, setSaving] = useState(false);
   const [assumptions, setAssumptions] = useState<string[]>([]);
-  const [whyOpen, setWhyOpen] = useState(true);
+  const [whyOpen, setWhyOpen] = useState(false);
 
   useEffect(() => {
     if (!welcome) return;
