@@ -1,10 +1,10 @@
 # Analytics privacy and deletion
 
-Simply Fit sends two event names to PostHog, `onboarding_completed` and `checkout_started`. The server checks consent, a signed-in account, and a confirmed age of 18 or older from the saved profile before delivery. The app sends an independent random ID for each event and disables person processing and GeoIP enrichment. The random ID is never mapped to an account. Treat event data as potentially personal pending a privacy assessment. Event totals are supported. Unique users, retention cohorts, and individual journeys are unavailable from these events.
+Simply Fit sends query-free `$pageview` events from the browser and two server event names, `onboarding_completed` and `checkout_started`, to PostHog. Before browser initialization or server delivery, the server checks consent, a signed-in account, and a confirmed age of 18 or older from the saved profile. Browser pageviews use random browser and session identifiers stored in local storage; server events use an independent random ID for each event. No identifier is mapped to an account. Person processing, GeoIP enrichment, automatic click/form capture, error capture, and session replay are disabled. Treat event data as potentially personal pending a privacy assessment.
 
 ## Account deletion and earlier releases
 
-Account deletion clears the current browser's analytics preference and does not send a deletion event to PostHog. The browser also removes legacy PostHog storage on startup. Current events cannot be looked up by account. Their lifetime is controlled by the PostHog project retention settings.
+Choosing Only essentials, signing out, or deleting an account clears the current browser's analytics preference and PostHog storage and does not send a deletion event to PostHog. Current events cannot be looked up by account. Their lifetime is controlled by the PostHog project retention settings.
 
 If an earlier build sent data to PostHog, the code change does not erase it. Support should verify the requester and confirm which release and project were active. Where available, use the old account UUID or historical email to locate legacy records in the restricted PostHog project. For a request that arrives before account deletion, locate the former identifier before removing the app account. Do not add names, emails, or account UUIDs to new analytics events.
 

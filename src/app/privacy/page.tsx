@@ -31,8 +31,8 @@ export default function PrivacyPage() {
         <p>We use this information to build and show your plan, keep your log, estimate meals, draft workouts, and remember your settings. We do not sell personal information.</p>
       </LegalSection>
       <LegalSection title="Optional analytics">
-        <p>If you choose Accept all and the age you reported in your signed-in profile is 18 or older, our server can send PostHog two kinds of events to count how often people finish setup or start checkout. We keep analytics off for users under 18 and when age is unknown. Each event has a timestamp and a fresh random identifier that is not tied to your account or reused across events.</p>
-        <p>We do not send PostHog your name, email, account ID, age, fitness goals, calorie values, other health information, or anything from AI requests or replies, including attachments. We do not use automatic capture, page tracking, session replay, or analytics profiles.</p>
+        <p>If you choose Accept all and the age you reported in your signed-in profile is 18 or older, the PostHog browser library can count page visits and our server can count how often people finish setup or start checkout. We keep analytics off for users under 18 and when age is unknown. Page addresses exclude query strings and hashes. Random browser and session identifiers are not tied to your account.</p>
+        <p>We do not send PostHog your name, email, account ID, age, fitness goals, calorie values, other health information, or anything from AI requests or replies, including attachments. We disable automatic click and form capture, session replay, error capture, location enrichment, and analytics profiles.</p>
         <p>You can change your choice in Cookie preferences in Settings or in the <a className="underline underline-offset-4" href="/cookies">cookie notice</a>. Choosing Only essentials stops future optional analytics from that browser.</p>
       </LegalSection>
       <LegalSection title="Who else processes it">

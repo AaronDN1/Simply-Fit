@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/analytics/route";
+import { GET as GET_CONFIG } from "@/app/api/analytics/config/route";
 import { flushAfterTasks } from "./setup";
 
 const { getSupabaseServer } = vi.hoisted(() => ({ getSupabaseServer: vi.fn() }));
@@ -17,6 +18,10 @@ function request(body = "onboarding_completed", cookie = "sf_analytics_choice=al
     headers: { cookie, origin, "user-agent": "Private browser details", "x-forwarded-for": "192.0.2.1" },
     body,
   });
+}
+
+function configRequest(cookie = "sf_analytics_choice=all") {
+  return new Request("https://example.test/api/analytics/config", { headers: { cookie } });
 }
 
 beforeEach(() => {
@@ -42,6 +47,17 @@ afterEach(() => {
 });
 
 describe("analytics delivery", () => {
+  it("returns browser configuration only after the same consent and adult-account checks", async () => {
+    const allowed = await GET_CONFIG(configRequest());
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("cache-control")).toBe("private, no-store");
+    expect(await allowed.json()).toEqual({ token: "phc_test", host: "https://us.i.posthog.com" });
+
+    expect((await GET_CONFIG(configRequest("sf_analytics_choice=essentials"))).status).toBe(204);
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    expect((await GET_CONFIG(configRequest())).status).toBe(204);
+  });
+
   it("sends only deferred counts with independent IDs and person processing off", async () => {
     expect((await POST(request())).status).toBe(204);
     expect((await POST(request("checkout_started"))).status).toBe(204);

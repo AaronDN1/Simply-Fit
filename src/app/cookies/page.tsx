@@ -19,7 +19,7 @@ export default function CookiesPage() {
       </LegalSection>
       <LegalSection title="Optional analytics">
         <p>Accept all allows optional analytics for signed-in users aged 18 or older whose saved profile confirms their age. Analytics stays off for people under 18, people whose age we cannot establish from their profile, signed-out visitors, and the local demo.</p>
-        <p>Our server sends PostHog only limited counts of setup completions and checkout starts. PostHog does not set cookies in your browser or record your session. Choose Only essentials to keep optional analytics off. You can change your choice for this browser at any time.</p>
+        <p>When analytics is allowed, the PostHog browser library records page visits without query strings, plus limited counts of setup completions and checkout starts. It stores random browser and session identifiers in local storage so visits can be counted, but we do not connect those identifiers to your account. Automatic click and form capture, session replay, and analytics profiles are disabled. Choose Only essentials to keep optional analytics off and clear PostHog browser storage. You can change your choice for this browser at any time.</p>
         <div><CookiePreferencesButton /></div>
       </LegalSection>
       <LegalSection title="Local demo mode">

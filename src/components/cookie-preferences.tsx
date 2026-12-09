@@ -43,7 +43,7 @@ export function CookiePreferences({ children }: { children: ReactNode }) {
         >
           <h2 id="cookie-preferences-title" className="text-[17px] font-semibold tracking-tight text-ink">This website uses cookies</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-            Essential cookies keep the site working. Optional analytics count a few actions for signed-in adults aged 18 or older.{" "}
+            Essential cookies keep the site working. Optional analytics count page visits and a few actions for signed-in adults aged 18 or older.{" "}
             <Link href="/cookies" className="underline underline-offset-4">Cookie notice</Link>
           </p>
           <div className="mt-4 grid grid-cols-2 gap-2">

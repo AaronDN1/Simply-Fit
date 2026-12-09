@@ -1,3 +1,8 @@
-import { clearLegacyAnalyticsStorage } from "@/lib/analytics-browser";
+import { captureBrowserPageview, subscribeToAnalyticsChoice, syncBrowserAnalytics } from "@/lib/analytics-browser";
 
-clearLegacyAnalyticsStorage();
+void syncBrowserAnalytics();
+subscribeToAnalyticsChoice(() => void syncBrowserAnalytics());
+
+export function onRouterTransitionStart(url: string) {
+  captureBrowserPageview(url);
+}

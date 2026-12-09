@@ -18,8 +18,8 @@ function documentPolicy(nonce: string, supabaseUrl: string | undefined, https: b
   return [
     "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'none'",
     "form-action 'self'", "img-src 'self' data: blob:", "media-src 'self' blob:", "font-src 'self'",
-    "style-src 'self' 'unsafe-inline'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
-    "worker-src 'self' blob:", `connect-src ${connect.join(" ")}`,
+    "style-src 'self' 'unsafe-inline'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://*.posthog.com`,
+    "worker-src 'self' blob: data:", `connect-src ${connect.join(" ")} https://*.posthog.com`,
     ...(https ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 }

@@ -1,6 +1,6 @@
 # PostHog AI Observability report
 
-Status: **wired, unverified.** Typecheck and lint pass. No model call was made, so nothing has been confirmed in PostHog yet.
+Status: **product analytics ingestion verified; AI traces still unverified.** Typecheck, lint, the full unit suite, and the production build pass. A synthetic `simply_fit_integration_verified` event received HTTP 200 from the configured PostHog project. No billable model call was made, so AI Observability still needs the manual trace check below.
 
 ## What was instrumented
 
@@ -8,7 +8,8 @@ Status: **wired, unverified.** Typecheck and lint pass. No model call was made, 
 - `src/lib/ai/server.ts`: `getOpenAI(req?)` now returns PostHog's wrapped OpenAI client (`@posthog/ai/openai`) for requests whose analytics cookie is `sf_analytics_choice=all`. Every other request gets the original plain client, so nothing is sent to PostHog without consent.
 - `completionText` adds `posthogTraceId` and `$ai_session_id` to each `chat.completions.create` call. The nutrition repair retry shares the turn's trace id.
 - `src/app/api/ai/coach/route.ts` and `src/app/api/ai/nutrition/route.ts` now call `getOpenAI(req)`.
-- Packages added: `@posthog/ai@^8.24.2` and `posthog-node@^6.8.3`. Existing dependencies are unchanged, including `openai@^7.55.0`.
+- Packages added: `@posthog/ai@^8.24.2`, `posthog-node@^6.8.3`, and `posthog-js@^1.458.0`. Existing dependencies are unchanged, including `openai@^7.55.0`.
+- Product analytics now initializes the browser SDK only after the server confirms consent, an active signed-in account, and an adult profile. It captures query-free pageviews; automatic click/form capture, replays, errors, profiles, and GeoIP are disabled.
 - Env vars: `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` were written to `.env.local`. They reuse the names the analytics route already reads, and `.env.example` already lists them.
 - Run record: `.posthog-wizard-cache/.posthog-ai.json`.
 
@@ -37,5 +38,5 @@ Status: **wired, unverified.** Typecheck and lint pass. No model call was made, 
 
 ## Notes
 
-- The route tests mock `getOpenAI` and `completionText`. I could not run `npm test` in this environment, so run it yourself.
+- The route tests mock `getOpenAI` and `completionText`. `npm test` passed with 290 tests passing and 42 skipped on December 9, 2026.
 - Missing `POSTHOG_PROJECT_TOKEN` never breaks the app. Outside production it logs a warning once a visitor has consented. Production stays a silent no-op.
