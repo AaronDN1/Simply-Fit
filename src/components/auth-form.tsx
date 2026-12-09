@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
+import posthog from "posthog-js";
 import { MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -55,11 +56,13 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
       if (mode === "signup") {
         const legal = await currentPendingLegal();
         const { needsConfirmation } = await signUpWithEmail(email.trim(), password, name.trim(), afterAccount, legal);
+        posthog.capture("user_signed_up", { method: "email", needs_confirmation: Boolean(needsConfirmation), selected_plan: paidPlan });
         if (needsConfirmation) return setSent(true);
         window.location.assign(afterAccount);
         return;
       }
       await signInWithEmail(email.trim(), password, remember);
+      posthog.capture("user_logged_in", { method: "email", remember_me: remember, selected_plan: paidPlan });
       window.location.assign(paidPlan ? afterAccount : next);
       return;
     } catch (err) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import posthog from "posthog-js";
 import { ArrowLeftRight, Check, Plus, Timer, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -34,6 +35,7 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
   async function start() {
     const l: WorkoutLog = { id: uid(), date: todayISO(), dayId: day.id, dayName: day.name, sets: emptySets(day, history), notes: "", startedAt: new Date().toISOString(), completedAt: null };
     await saveWorkout(l);
+    posthog.capture("workout_started", { day_name: day.name, exercise_count: day.exercises.length });
   }
 
   if (!log) {
@@ -127,6 +129,13 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
 
   async function finish() {
     await update((current) => current, { completedAt: new Date().toISOString() });
+    posthog.capture("workout_completed", {
+      day_name: day.name,
+      sets_done: doneSets,
+      sets_total: log!.sets.length,
+      volume_kg: Math.round(volumeKg),
+      duration_minutes: Math.max(1, Math.round((Date.now() - new Date(log!.startedAt).getTime()) / 60000)),
+    });
     setRest(null);
     setCelebrate(true);
   }

@@ -6,6 +6,8 @@ import { assertOwnedCustomer, cancelAllSubscriptions, closeCustomerCheckout, cur
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { hasRecentAuthentication } from "@/lib/aal";
 import { safeError } from "@/lib/safe-log";
+import { getPostHogClient } from "@/lib/posthog-server";
+import { logToPostHog } from "@/lib/posthog-logs";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -64,9 +66,14 @@ export async function POST(req: Request) {
     }
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error && error.code !== "user_not_found") throw error;
+    const posthog = getPostHogClient();
+    posthog?.capture({ distinctId: userId, event: "account_deleted", properties: { had_billing_customer: Boolean(account.customerId) } });
+    await posthog?.flush().catch(() => {});
+    logToPostHog("info", "Account deletion completed", { had_billing_customer: Boolean(account.customerId), posthogDistinctId: userId });
     return NextResponse.json({ ok: true });
   } catch (error) {
     safeError("account deletion", error);
+    logToPostHog("error", "Account deletion failed", { billing_closed: billingClosed, pending, posthogDistinctId: userId });
     const message = billingClosed
       ? "Billing is closed. Your data deletion is still pending. Try again to finish removing your account."
       : pending

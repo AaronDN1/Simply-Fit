@@ -1,6 +1,8 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
+import { OpenAI as PostHogOpenAI } from "@posthog/ai/openai";
+import { getPostHogClient } from "@/lib/posthog-server";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { consumePlanUsage, readBillingAccount, refundPlanUsage, serverEntitlements, type UsageItem } from "@/lib/billing-store";
 import { decodeAttachment } from "@/lib/ai-attachment-check";
@@ -13,8 +15,28 @@ let client: OpenAI | null = null;
 
 export function getOpenAI() {
   if (!process.env.OPENAI_API_KEY) return null;
-  if (!client) client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 25_000, maxRetries: 0 });
+  if (!client) {
+    const posthog = getPostHogClient();
+    const options = { apiKey: process.env.OPENAI_API_KEY, timeout: 25_000, maxRetries: 0 };
+    // PostHog's wrapper is call-compatible with the OpenAI client and records each completion as an $ai_generation.
+    client = posthog ? new PostHogOpenAI({ ...options, posthog }) : new OpenAI(options);
+  }
   return client;
+}
+
+export type AiTrace = { distinctId: string; traceId: string; sessionId: string };
+
+/** Letters, numbers and - _ ~ . @ ( ) ! ' : | are the characters PostHog accepts in a session id. */
+const SESSION_ID = /^[A-Za-z0-9\-_~.@()!':|]{1,128}$/;
+
+/**
+ * One trace per request (a turn), shared by every model call in it. The session is the browser's PostHog session,
+ * which posthog-js sends in X-POSTHOG-SESSION-ID, so the turns of one visit group together.
+ */
+export function aiTrace(req: Request, userId: string): AiTrace {
+  const traceId = crypto.randomUUID();
+  const header = req.headers.get("x-posthog-session-id")?.trim() ?? "";
+  return { distinctId: userId, traceId, sessionId: SESSION_ID.test(header) ? header : traceId };
 }
 
 type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high";
@@ -39,9 +61,20 @@ export function modelOptions({ maxTokens, temperature }: { maxTokens: number; te
 }
 
 /** A single provider attempt. Only nutrition's explicit validation step can request a repair. */
-export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal: AbortSignal, reserve: ReserveProviderCall) {
+export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal: AbortSignal, reserve: ReserveProviderCall, trace?: AiTrace) {
   await reserve("completion", signal);
-  const completion = await openai.chat.completions.create({ ...body, store: false } as never, { signal });
+  // The posthog* fields are only understood by the wrapper, which strips them before the request goes to OpenAI.
+  const traced = Boolean(trace) && openai instanceof PostHogOpenAI;
+  const tracking = trace && traced
+    ? { posthogDistinctId: trace.distinctId, posthogTraceId: trace.traceId, posthogProperties: { $ai_session_id: trace.sessionId } }
+    : {};
+  let completion;
+  try {
+    completion = await openai.chat.completions.create({ ...body, ...tracking, store: false } as never, { signal });
+  } finally {
+    // Route handlers are torn down per request, so the queued $ai_generation must be sent before returning.
+    if (traced) await getPostHogClient()?.flush().catch(() => {});
+  }
   const content = completion.choices[0]?.message?.content?.trim();
   if (content) return content;
   const refusal = completion.choices[0]?.message?.refusal;

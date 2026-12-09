@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
+import posthog from "posthog-js";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card } from "@/components/ui/card";
@@ -370,6 +371,7 @@ export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolea
         attachments: cloud ? currentAttachments : undefined,
       }, 70_000);
       setResult(res);
+      posthog.capture("ai_training_split_generated", { engine: res.engine, day_count: res.split.days.length, has_warnings: Boolean(res.warnings?.length), attachment_count: cloud ? currentAttachments.length : 0 });
       setMessages((m) => [...m, { role: "user", content: userMessage }, { role: "assistant", content: res.reply }]);
       setText("");
     } catch (e) {

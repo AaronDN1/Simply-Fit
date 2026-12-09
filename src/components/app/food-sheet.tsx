@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
+import posthog from "posthog-js";
 import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Segmented, UnitInput } from "@/components/ui/field";
@@ -74,6 +75,7 @@ export function FoodSheet({ open, onClose, entry, date = todayISO(), defaultMeal
         source: entry?.source ?? "manual",
         createdAt: entry?.createdAt ?? new Date().toISOString(),
       });
+      if (!entry) posthog.capture("food_logged", { source: "manual", meal: v.meal, calories: Math.round(Number(v.calories)), from_food_lookup: Boolean(picked) });
       toast(entry ? "Entry updated" : `Added to ${MEAL_LABEL[v.meal]}`);
       onClose();
     } catch (err) {

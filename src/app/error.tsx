@@ -1,10 +1,12 @@
 "use client";
 
+import posthog from "posthog-js";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
+    posthog.captureException(error);
     console.error("app error", error.digest ?? error.name);
   }, [error]);
 

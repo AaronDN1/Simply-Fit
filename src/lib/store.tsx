@@ -14,6 +14,7 @@ import { writeImpersonation, type ImpersonationTarget } from "./impersonation";
 import { createAdminActAdapter } from "./data/admin-remote";
 import { dailyWeightPatch, type DeviceWeightSource } from "./weight-source";
 import { applyCurrentCalorieFloor } from "./plan";
+import posthog from "posthog-js";
 
 type Status = "loading" | "signed_out" | "ready" | "error";
 
@@ -84,6 +85,18 @@ export function emptyDaily(date: string): DailyLog {
   return { date, steps: null, stepsSource: null, sleepHours: null, sleepQuality: null, weightKg: null, readiness: null };
 }
 
+/** Ties PostHog to the account that actually signed in (never the impersonated one). Resets once that session ends. */
+function syncPostHogIdentity(session: AuthUser | null) {
+  if (!posthog.__loaded) return;
+  if (session) {
+    if (posthog.get_distinct_id() !== session.id) {
+      posthog.identify(session.id, { ...(session.email ? { email: session.email } : {}), ...(session.name ? { name: session.name } : {}) });
+    }
+  } else if (posthog.get_property("$user_state") === "identified") {
+    posthog.reset();
+  }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +112,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const session = await getSessionUser();
       setActor(session);
+      syncPostHogIdentity(session);
       if (!session) {
         writeImpersonation(null);
         setUser(null);

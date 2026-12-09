@@ -5,6 +5,8 @@ import { customerIdFromCharge, currentStripeLivemode, getStripe, syncCustomerSub
 import { safeError } from "@/lib/safe-log";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { BillingState } from "@/lib/types";
+import { getPostHogClient } from "@/lib/posthog-server";
+import { logToPostHog } from "@/lib/posthog-logs";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -79,6 +81,12 @@ export async function POST(req: Request) {
         if (session.mode !== "subscription") break;
         if (event.type === "checkout.session.completed" && session.payment_status !== "paid" && session.payment_status !== "no_payment_required") break;
         await requireSync(customerId(session.customer), event.livemode);
+        const buyer = session.client_reference_id || session.metadata?.user_id;
+        if (buyer) {
+          const posthog = getPostHogClient();
+          posthog?.capture({ distinctId: buyer, event: "subscription_started", properties: { plan: session.metadata?.plan ?? null, currency: session.currency ?? null, amount_total: session.amount_total ?? null, livemode: event.livemode } });
+          await posthog?.flush().catch(() => {});
+        }
         break;
       }
       case "customer.subscription.created":
@@ -121,9 +129,11 @@ export async function POST(req: Request) {
       safeError("stripe event log", done.error);
       return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
     }
+    logToPostHog("info", "Stripe webhook processed", { stripe_event_type: event.type, livemode: event.livemode });
     return NextResponse.json({ received: true });
   } catch (error) {
     safeError(`stripe webhook ${event.type}`, error);
+    logToPostHog("error", "Stripe webhook failed", { stripe_event_type: event.type, livemode: event.livemode });
     const message = error instanceof Error ? error.message.slice(0, 180) : "failed";
     await admin.from("stripe_events").update({ error: message }).eq("id", event.id);
     return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });

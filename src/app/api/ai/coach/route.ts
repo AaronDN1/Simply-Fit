@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
-import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
+import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, aiTrace, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
 import { getRequestUser, getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { checkSplit, tidyPrescription } from "@/lib/training-policy";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
@@ -200,6 +200,7 @@ export async function POST(req: Request) {
   const admin = getSupabaseAdmin();
   if (!openai || !admin || !auth.user) return NextResponse.json({ error: "AI is unavailable." }, { status: 503 });
 
+  const trace = aiTrace(req, auth.user.id);
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
     const prepared = await prepareAiAttachments(openai, attachments, "high", signal, decision.reserve);
@@ -229,7 +230,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
           content: requestContent,
         },
       ],
-    }, signal, decision.reserve);
+    }, signal, decision.reserve, trace);
     const result = AiSplit.parse(JSON.parse(raw));
     const split: Split = {
       id: crypto.randomUUID(),

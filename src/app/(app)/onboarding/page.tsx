@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import posthog from "posthog-js";
 import { ArrowLeft, ArrowRight, CalendarDays, Dumbbell, HeartPulse, Leaf, Mountain, Scale, Sparkles, Target, Timer, TrendingDown, TrendingUp, Utensils, Zap } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { DayScale, DietPicks, Instrument, InstrumentRow, MealRhythm, PaceCards, ScaleSlider } from "@/components/app/intake-ui";
@@ -128,6 +129,15 @@ export default function OnboardingPage() {
       const plan = generatePlan(intake, units);
       const split = recommendedSplit(intake, plan.levers.liftingDays);
       await updateProfile((p) => ({ intake, plan, split, settings: { ...p.settings, units }, onboardedAt: p.onboardedAt ?? new Date().toISOString() }));
+      posthog.capture("onboarding_completed", {
+        goal: intake.goal,
+        experience: intake.experience,
+        lifting_days_per_week: intake.liftingDaysPerWeek,
+        equipment: intake.equipment,
+        training_style: intake.trainingStyle,
+        steps_skipped: Array.from(skipped),
+        calorie_target: plan.calorieTarget,
+      });
       setReadyPlan(plan);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save your plan.", "error");
@@ -149,6 +159,7 @@ export default function OnboardingPage() {
   }
 
   async function chooseAccountPlan(plan: AccountTier) {
+    posthog.capture("plan_selected", { plan, source: "onboarding" });
     if (plan === "free") {
       setPlanBusy("free");
       try {

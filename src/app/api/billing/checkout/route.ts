@@ -9,6 +9,8 @@ import { safeInternalPath } from "@/lib/redirect";
 import { ADULT_AGE } from "@/lib/legal";
 import { confirmedBodyAge } from "@/lib/onboarding-body";
 import { liveCheckoutEnabled } from "@/lib/launch";
+import { getPostHogClient } from "@/lib/posthog-server";
+import { logToPostHog } from "@/lib/posthog-logs";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -126,6 +128,10 @@ export async function POST(req: Request) {
       idempotencyKey: `sf_checkout_${token}`,
     });
     if (!url) return NextResponse.json({ error: "Couldn't open secure checkout." }, { status: 502 });
+    const posthog = getPostHogClient();
+    posthog?.capture({ distinctId: auth.user.id, event: "checkout_started", properties: { plan: parsed.data.plan, from_path: next } });
+    await posthog?.flush().catch(() => {});
+    logToPostHog("info", "Stripe checkout session created", { plan: parsed.data.plan, posthogDistinctId: auth.user.id });
     return NextResponse.json({ url });
   } catch (checkoutError) {
     if (missingBillingMigration(checkoutError)) {

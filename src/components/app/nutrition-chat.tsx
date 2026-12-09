@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, Check, Pencil, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import posthog from "posthog-js";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -144,6 +145,7 @@ export function NutritionChat({ date = todayISO(), remaining, onManual }: { date
         })),
       );
       const total = estimate.items.reduce((s, i) => s + i.calories, 0);
+      posthog.capture("food_logged", { source: "ai", meal: estimate.meal, calories: Math.round(total), item_count: estimate.items.length, engine: estimate.engine });
       setLogged({ calories: Math.round(total), meal: estimate.meal });
       setEstimate(null);
       setMessages([]);
