@@ -1,8 +1,10 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { shouldIgnoreStripeWebhook, webhookShouldProcess } from "@/lib/billing-safety";
 import { customerIdFromCharge, currentStripeLivemode, getStripe, syncCustomerSubscription } from "@/lib/stripe-server";
 import { safeError } from "@/lib/safe-log";
+import { getPostHogClient } from "@/lib/posthog-server";
+import { flushPostHogLogs, postHogLog } from "@/lib/posthog-logs";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { BillingState } from "@/lib/types";
 
@@ -79,6 +81,17 @@ export async function POST(req: Request) {
         if (session.mode !== "subscription") break;
         if (event.type === "checkout.session.completed" && session.payment_status !== "paid" && session.payment_status !== "no_payment_required") break;
         await requireSync(customerId(session.customer), event.livemode);
+        const buyerId = session.client_reference_id ?? session.metadata?.user_id;
+        const posthog = getPostHogClient();
+        if (posthog && buyerId) {
+          posthog.capture({
+            distinctId: buyerId,
+            event: "subscription_activated",
+            properties: { plan: session.metadata?.plan ?? null, stripe_event_type: event.type, livemode: event.livemode },
+          });
+          await posthog.flush().catch(() => {});
+        }
+        postHogLog("info", "stripe subscription checkout processed", { stripe_event_type: event.type, plan: session.metadata?.plan ?? "unknown", livemode: event.livemode });
         break;
       }
       case "customer.subscription.created":
@@ -121,9 +134,12 @@ export async function POST(req: Request) {
       safeError("stripe event log", done.error);
       return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });
     }
+    after(flushPostHogLogs);
     return NextResponse.json({ received: true });
   } catch (error) {
     safeError(`stripe webhook ${event.type}`, error);
+    postHogLog("error", "stripe webhook handler failed", { stripe_event_type: event.type });
+    after(flushPostHogLogs);
     const message = error instanceof Error ? error.message.slice(0, 180) : "failed";
     await admin.from("stripe_events").update({ error: message }).eq("id", event.id);
     return NextResponse.json({ error: "Webhook handler failed." }, { status: 500 });

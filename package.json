@@ -15,6 +15,11 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@opentelemetry/api-logs": "^0.223.0",
+    "@opentelemetry/exporter-logs-otlp-http": "^0.302.0",
+    "@opentelemetry/resources": "^3.1.2",
+    "@opentelemetry/sdk-logs": "^3.1.2",
+    "@posthog/ai": "^8.24.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
     "clsx": "^2.1.1",
@@ -22,6 +27,8 @@
     "motion": "^14.12.0",
     "next": "^16.4.6",
     "openai": "^7.55.0",
+    "posthog-js": "^1.458.0",
+    "posthog-node": "^6.8.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
