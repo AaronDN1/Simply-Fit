@@ -9,6 +9,8 @@ const launch = (argv: string) => `npx next ${argv} --hostname 127.0.0.1 --port $
 
 /** Mirrors CI: configured Supabase without real credentials so signed-out API calls get 401. Use e2e-hosted for real local auth. */
 const serverEnv: Record<string, string> = {
+  // NEXT_PUBLIC_* values are inlined. Keep configured and demo runs in separate build caches.
+  NEXT_DIST_DIR: demo ? ".next-e2e-demo" : ".next-e2e",
   NEXT_PUBLIC_SUPABASE_URL: demo ? "" : process.env.E2E_SUPABASE_URL ?? "https://example.supabase.co",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: demo ? "" : process.env.E2E_SUPABASE_ANON_KEY ?? "public-anon-key-for-e2e",
   SUPABASE_SERVICE_ROLE_KEY: demo ? "" : process.env.E2E_SUPABASE_SERVICE_KEY ?? "",
