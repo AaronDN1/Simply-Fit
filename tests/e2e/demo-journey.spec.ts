@@ -8,6 +8,7 @@ test.describe("local demo persona", () => {
 
   test("explore sample data reaches today", async ({ page }) => {
     await page.goto("/login");
+    await expect(page.getByRole("region", { name: "This website uses cookies" })).toBeVisible();
     await page.getByRole("button", { name: /explore with sample data/i }).click();
     await expect(page).toHaveURL(/\/today/, { timeout: 30_000 });
   });

@@ -1,16 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { browserAnalyticsChoice, saveAnalyticsChoice, subscribeToAnalyticsChoice } from "@/lib/analytics-browser";
 import type { AnalyticsChoice } from "@/lib/analytics-consent";
 import { Button } from "./ui/button";
 
-const OpenCookiePreferences = createContext<() => void>(() => {});
+const OpenCookiePreferences = createContext<(trigger: HTMLButtonElement) => void>(() => {});
 
 export function CookiePreferencesButton() {
   const open = useContext(OpenCookiePreferences);
-  return <Button variant="secondary" size="sm" type="button" onClick={open}>Cookie preferences</Button>;
+  return <Button variant="secondary" size="sm" type="button" onClick={(event) => open(event.currentTarget)}>Cookie preferences</Button>;
 }
 
 function useAnalyticsChoice() {
@@ -19,20 +19,27 @@ function useAnalyticsChoice() {
 
 export function CookiePreferences({ children }: { children: ReactNode }) {
   const choice = useAnalyticsChoice();
-  const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (openedBy) panel.current?.focus();
+  }, [openedBy]);
 
   function choose(value: AnalyticsChoice) {
     saveAnalyticsChoice(value);
-    setOpen(false);
+    setOpenedBy(null);
+    openedBy?.focus();
   }
 
   return (
-    <OpenCookiePreferences.Provider value={() => setOpen(true)}>
-      {children}
-      {(open || choice === null) && (
+    <OpenCookiePreferences.Provider value={setOpenedBy}>
+      {(openedBy || choice === null) && (
         <section
+          ref={panel}
+          tabIndex={-1}
           aria-labelledby="cookie-preferences-title"
-          className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[70] rounded-[24px] border border-line bg-surface p-4 shadow-[var(--shadow-lift)] sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-[400px] sm:p-5"
+          className="mx-3 mt-3 rounded-[24px] border border-line bg-surface p-4 shadow-[var(--shadow-lift)] sm:mx-auto sm:max-w-xl sm:p-5 lg:fixed lg:bottom-[max(1.25rem,env(safe-area-inset-bottom))] lg:left-5 lg:z-[70] lg:m-0 lg:w-[400px]"
         >
           <h2 id="cookie-preferences-title" className="text-[17px] font-semibold tracking-tight text-ink">This website uses cookies</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
@@ -45,6 +52,7 @@ export function CookiePreferences({ children }: { children: ReactNode }) {
           </div>
         </section>
       )}
+      {children}
     </OpenCookiePreferences.Provider>
   );
 }
