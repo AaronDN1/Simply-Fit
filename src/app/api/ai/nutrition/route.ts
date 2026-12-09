@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
-import { SAFETY_PRINCIPLES, aiFailureMessage, aiTrace, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
+import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
 import { signingReady, signState, signTurn, verifyState, verifyTurn, type SignedState } from "@/lib/ai/signing";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
@@ -218,7 +218,6 @@ export async function POST(req: Request) {
 
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
-    const trace = aiTrace(req, userId);
     const prepared = await prepareAiAttachments(openai, attachments, "low", signal, decision.reserve);
     const avoid = decision.allergies.trim();
     const system = [
@@ -250,7 +249,7 @@ export async function POST(req: Request) {
         ...modelOptions({ maxTokens: MAX_OUTPUT_TOKENS, temperature: 0.2 }),
         messages: [{ role: "system", content: system }, ...turns],
         response_format: { type: "json_schema", json_schema: { name: "meal_estimate", strict: true, schema: SCHEMA as unknown as Record<string, unknown> } },
-      }, signal, decision.reserve, trace);
+      }, signal, decision.reserve);
 
     const attempt = (raw: string): Attempt => {
       let json: unknown;

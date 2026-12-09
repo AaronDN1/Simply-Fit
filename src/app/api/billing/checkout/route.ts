@@ -126,7 +126,7 @@ export async function POST(req: Request) {
       idempotencyKey: `sf_checkout_${token}`,
     });
     if (!url) return NextResponse.json({ error: "Couldn't open secure checkout." }, { status: 502 });
-    return NextResponse.json({ url });
+    return NextResponse.json({ url, checkout: true });
   } catch (checkoutError) {
     if (missingBillingMigration(checkoutError)) {
       return NextResponse.json({ error: "Billing isn't ready yet. Apply the latest database migration." }, { status: 503 });

@@ -4,6 +4,7 @@ import { MotionConfig } from "motion/react";
 import { createContext, useContext } from "react";
 import { ThemeProvider } from "./theme";
 import { ToastProvider } from "./ui/toast";
+import { CookiePreferences } from "./cookie-preferences";
 
 const LaunchFeaturesContext = createContext({ hostedAi: false, paidCheckout: false });
 
@@ -16,7 +17,7 @@ export function Providers({ children, hostedAi, paidCheckout }: { children: Reac
     <ThemeProvider>
       <MotionConfig reducedMotion="user" transition={{ type: "spring", stiffness: 380, damping: 34 }}>
         <LaunchFeaturesContext.Provider value={{ hostedAi, paidCheckout }}>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider><CookiePreferences>{children}</CookiePreferences></ToastProvider>
         </LaunchFeaturesContext.Provider>
       </MotionConfig>
     </ThemeProvider>

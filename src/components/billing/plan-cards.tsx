@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import posthog from "posthog-js";
+import { captureAnalytics } from "@/lib/analytics-browser";
 import { Check, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSessionUser } from "@/lib/auth";
@@ -150,13 +150,13 @@ export async function startPlan(plan: AccountTier, next: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ plan, next }),
   });
-  const data = (await res.json().catch(() => null)) as { url?: string; error?: string; needsOnboarding?: boolean } | null;
+  const data = (await res.json().catch(() => null)) as { url?: string; error?: string; needsOnboarding?: boolean; checkout?: boolean } | null;
   if (res.status === 409 && data?.needsOnboarding && plan !== "free") {
     window.location.assign(`/onboarding?plan=${plan}`);
     return;
   }
   if (!res.ok || !data?.url) throw new Error(billingError(data?.error, "Couldn't open billing."));
-  posthog.capture("checkout_started", { plan });
+  if (data.checkout) captureAnalytics("checkout_started");
   window.location.assign(data.url);
 }
 

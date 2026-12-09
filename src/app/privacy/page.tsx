@@ -28,7 +28,12 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
       <LegalSection title="How we use it">
-        <p>We use this information to build and show your plan, keep your log, estimate meals, draft workouts, and remember your settings. We do not sell personal information, and the app does not run advertising or product-analytics cookies.</p>
+        <p>We use this information to build and show your plan, keep your log, estimate meals, draft workouts, and remember your settings. We do not sell personal information.</p>
+      </LegalSection>
+      <LegalSection title="Optional analytics">
+        <p>If you choose Accept all and the age you reported in your signed-in profile is 18 or older, our server can send PostHog two kinds of events to count how often people finish setup or start checkout. We keep analytics off for users under 18 and when age is unknown. Each event has a timestamp and a fresh random identifier that is not tied to your account or reused across events.</p>
+        <p>We do not send PostHog your name, email, account ID, age, fitness goals, calorie values, other health information, or anything from AI requests or replies, including attachments. We do not use automatic capture, page tracking, session replay, or analytics profiles.</p>
+        <p>You can change your choice in Cookie preferences in Settings or in the <a className="underline underline-offset-4" href="/cookies">cookie notice</a>. Choosing Only essentials stops future optional analytics from that browser.</p>
       </LegalSection>
       <LegalSection title="Who else processes it">
         <p>
@@ -40,6 +45,7 @@ export default function PrivacyPage() {
         <p>
           Data stays until you delete it. Settings can export a copy of your data, including logs older than the year shown in the app, or clear tracked logs. Deleting the account removes the sign-in user, and the database is set up to delete that user's rows with it. Local demo data stays in the browser until you clear the site data or delete the demo account. If the account is disabled, sign-in stops, including those Settings controls, any Stripe subscription is canceled, and we email the account address about that cancellation. Turning the account back on does not restart the subscription. Where the law still gives you a copy or deletion, write to the support address in the contact section. The terms of service explain when an account can be ended.
         </p>
+        <p>Deleting your account clears the cookie preference in the browser used for deletion. Current PostHog events are not linked to individual accounts, so they cannot be removed by account and are kept according to our PostHog project’s retention settings. If you used an earlier version and want us to check for older analytics linked to your account, contact <SupportEmail />.</p>
       </LegalSection>
       <LegalSection title="Age">
         <p>Personalized plans are available for people ages {MIN_AGE} through {MAX_AGE}. Paid subscriptions and hosted AI features are available from age {ADULT_AGE}. Do not create an account or enter health information for a child.</p>

@@ -1,14 +1,13 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
-import { SAFETY_PRINCIPLES, aiFailureMessage, aiTrace, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
+import { SAFETY_PRINCIPLES, aiFailureMessage, cloudError, completionText, getOpenAI, modelOptions, prepareAiAttachments, refundCloudAi, resolveCloudAi } from "@/lib/ai/server";
 import { getRequestUser, getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { checkSplit, tidyPrescription } from "@/lib/training-policy";
 import { AI_ATTACHMENT_COUNT_MAX, AI_ATTACHMENT_DATA_URL_MAX } from "@/lib/ai-attachments";
 import { checkAttachment } from "@/lib/ai-attachment-check";
 import { ProviderBudgetUnavailable } from "@/lib/ai/provider-budget";
 import { safeError } from "@/lib/safe-log";
-import { flushPostHogLogs, postHogLog } from "@/lib/posthog-logs";
 import { EXERCISES, recommendedSplit, restDay } from "@/lib/workouts";
 import type { EquipmentAccess, Split, TrainingStyle } from "@/lib/types";
 
@@ -203,7 +202,6 @@ export async function POST(req: Request) {
 
   try {
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(40_000)]);
-    const trace = aiTrace(req, auth.user.id);
     const prepared = await prepareAiAttachments(openai, attachments, "high", signal, decision.reserve);
     const library = EXERCISES.map((e) => e.name).join(", ");
     const requestContent = [
@@ -231,7 +229,7 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
           content: requestContent,
         },
       ],
-    }, signal, decision.reserve, trace);
+    }, signal, decision.reserve);
     const result = AiSplit.parse(JSON.parse(raw));
     const split: Split = {
       id: crypto.randomUUID(),
@@ -263,15 +261,11 @@ Only use equipment the user has. Use sensible volumes (10–20 hard sets per mus
     };
     const tidy = tidyPrescription(split);
     if (result.rotation) tidy.rotation = { startDate: new Date().toISOString().slice(0, 10), days: tidy.days };
-    postHogLog("info", "ai coach split generated", { day_count: tidy.days.length, rotation: Boolean(result.rotation) });
-    after(flushPostHogLogs);
     return NextResponse.json({ reply: result.reply, split: tidy, warnings: checkSplit(tidy, context), engine: "openai" });
   } catch (e) {
     await refundCloudAi(admin, auth.user.id, decision.charged);
     if (e instanceof ProviderBudgetUnavailable) return NextResponse.json({ error: e.message }, { status: e.status });
     safeError("coach", e);
-    postHogLog("error", "ai coach split generation failed", { error_type: e instanceof Error ? e.name : "unknown" });
-    after(flushPostHogLogs);
     return NextResponse.json({ error: aiFailureMessage(e, "plan") }, { status: 502 });
   }
 }

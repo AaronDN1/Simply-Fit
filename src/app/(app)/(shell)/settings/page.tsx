@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Apple, Download, LogOut, Smartphone } from "lucide-react";
 import { ThemeSwitch } from "@/components/theme";
+import { CookiePreferencesButton } from "@/components/cookie-preferences";
 import { Badge, Card, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Segmented } from "@/components/ui/field";
@@ -342,6 +343,10 @@ export default function SettingsPage() {
               : hostedAi ? AI_NOTICE_COPY : "Cloud AI is currently unavailable. Manual logging still works."}
           </p>
           <LegalLinks className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[13px] text-muted" />
+          <div className="mt-4">
+            <p className="mb-2 text-[13px] text-muted">Optional analytics are available only to signed-in adults aged 18 or older with a confirmed age in their profile.</p>
+            <CookiePreferencesButton />
+          </div>
           <p className="mt-4 text-[13px] leading-relaxed text-muted">
             Account help, privacy questions, and anything else: <SupportEmail />
           </p>
@@ -364,7 +369,7 @@ export default function SettingsPage() {
           {exportError && <p role="alert" className="mt-3 text-sm text-clay">{exportError}</p>}
           <div className="mt-6 rounded-2xl border border-clay/30 bg-clay-soft/50 p-4">
             <p className="text-[14px] font-medium text-clay">Delete account</p>
-            <p className="mt-1 text-[13px] text-ink-soft">Permanently removes your account and all of your data. This can't be undone.</p>
+            <p className="mt-1 text-[13px] text-ink-soft">Permanently removes your Simply Fit account and saved app data and clears this browser’s cookie preference. For help with analytics from earlier versions, contact <SupportEmail />.</p>
             {(deletionPending || deletionError) && <p className="mt-2 text-sm text-clay">{deletionPending ? "Deletion is pending. Confirm again to finish removing your account." : deletionError}</p>}
             <Button variant="danger" size="sm" className="mt-3" onClick={() => { setDeletionError(null); setConfirmDelete(true); }} disabled={impersonating}>
               {deletionPending ? "Finish account deletion" : "Delete my account"}
@@ -387,7 +392,7 @@ export default function SettingsPage() {
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title="Delete your account?"
-        body="Type DELETE to confirm. Your account and every piece of data will be permanently removed."
+        body="Type DELETE to permanently remove your Simply Fit account and saved app data. Your cookie preference will be cleared on this browser."
         confirmLabel="Delete permanently"
         requireText="DELETE"
         onConfirm={confirmAccountDeletion}

@@ -6,6 +6,7 @@ import { assertOwnedCustomer, cancelAllSubscriptions, closeCustomerCheckout, cur
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { hasRecentAuthentication } from "@/lib/aal";
 import { safeError } from "@/lib/safe-log";
+import { ANALYTICS_CHOICE_COOKIE } from "@/lib/analytics-consent";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -64,7 +65,9 @@ export async function POST(req: Request) {
     }
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error && error.code !== "user_not_found") throw error;
-    return NextResponse.json({ ok: true });
+    const response = NextResponse.json({ ok: true });
+    response.cookies.set({ name: ANALYTICS_CHOICE_COOKIE, value: "", path: "/", maxAge: 0, sameSite: "lax" });
+    return response;
   } catch (error) {
     safeError("account deletion", error);
     const message = billingClosed

@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   refundCloudAi: vi.fn(),
 }));
 
-vi.mock("@/lib/ai/server", () => ({
+vi.mock("@/lib/ai/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/ai/server")>(),
   SAFETY_PRINCIPLES: "Be safe.",
   aiFailureMessage: () => "The AI service could not complete this plan. Please try again.",
   cloudError: (decision: { error: string; status: number }) => Response.json({ error: decision.error }, { status: decision.status }),
@@ -53,8 +54,12 @@ const SENT = { goal: "build_muscle", experience: "intermediate", equipment: "ful
 
 const cloudDecision = { mode: "cloud", allergies: "", dietaryPreferences: [], charged: [] };
 
-function request(body: unknown) {
-  return new Request("http://test.local/api/ai/coach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+function request(body: unknown, cookie = "sf_analytics_choice=all") {
+  return new Request("http://test.local/api/ai/coach", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://test.local", cookie },
+    body: JSON.stringify(body),
+  });
 }
 
 function ex(name: string, over: Partial<{ sets: number; repsMin: number; repsMax: number; rpe: number; restSec: number; notes: string }> = {}) {
@@ -149,6 +154,15 @@ describe("coach route: warnings, not rejections", () => {
     const json = await res.json();
     expect(json.warnings).toEqual([]);
     expect(json.engine).toBe("openai");
+    expect(mocks.completionText.mock.calls[0]).toHaveLength(4);
+  });
+
+  it("returns the cloud plan on Only essentials with the same provider arguments", async () => {
+    modelReturns(fullGymWeek());
+    const res = await POST(request({ request: "Full body week.", profile: SENT, useCloud: true }, "sf_analytics_choice=essentials"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).engine).toBe("openai");
+    expect(mocks.completionText.mock.calls[0]).toHaveLength(4);
   });
 
   it("keeps a draft that needs unavailable equipment, and warns about it", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import posthog from "posthog-js";
+import { captureAnalytics } from "@/lib/analytics-browser";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -129,14 +129,7 @@ export default function OnboardingPage() {
       const plan = generatePlan(intake, units);
       const split = recommendedSplit(intake, plan.levers.liftingDays);
       await updateProfile((p) => ({ intake, plan, split, settings: { ...p.settings, units }, onboardedAt: p.onboardedAt ?? new Date().toISOString() }));
-      posthog.capture("onboarding_completed", {
-        goal: intake.goal,
-        experience: intake.experience,
-        equipment: intake.equipment,
-        lifting_days_per_week: intake.liftingDaysPerWeek,
-        skipped_steps: Array.from(skipped),
-        weight_unit: units.weight,
-      });
+      captureAnalytics("onboarding_completed");
       setReadyPlan(plan);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save your plan.", "error");
@@ -172,7 +165,6 @@ export default function OnboardingPage() {
           if (!res.ok) throw new Error(body?.error ?? "Couldn't save that plan.");
         }
         await updateProfile((p) => ({ settings: { ...p.settings, access: { disabledAt: p.settings.access?.disabledAt ?? null, plan: "free" } } }));
-        posthog.capture("free_plan_selected", { source: "onboarding" });
         router.replace("/plan?welcome=1");
       } catch (e) {
         toast(e instanceof Error ? e.message : "Couldn't save that plan.", "error");

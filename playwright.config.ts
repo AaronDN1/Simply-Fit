@@ -15,6 +15,7 @@ const serverEnv: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: demo ? "" : process.env.E2E_SUPABASE_ANON_KEY ?? "public-anon-key-for-e2e",
   SUPABASE_SERVICE_ROLE_KEY: demo ? "" : process.env.E2E_SUPABASE_SERVICE_KEY ?? "",
   NEXT_PUBLIC_SITE_URL: baseURL,
+  POSTHOG_PROJECT_TOKEN: "",
   AI_PROVIDER_DAY_LIMIT: "0",
   ENABLE_HOSTED_AI: "false",
   READINESS_TOKEN: "local-e2e-monitor-token-only-for-tests",

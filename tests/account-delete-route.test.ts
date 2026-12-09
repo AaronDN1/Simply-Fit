@@ -51,9 +51,12 @@ describe("account deletion recovery", () => {
     checks.deleteUser.mockResolvedValueOnce({ error: { code: "unavailable" } });
     const first = await POST(deleteRequest());
     expect(first.status).toBe(503);
+    expect(first.headers.get("set-cookie")).toBeNull();
     await expect(first.json()).resolves.toMatchObject({ pending: true });
     expect(checkpoint).toBe("billing_closed");
-    expect((await POST(deleteRequest())).status).toBe(200);
+    const resumed = await POST(deleteRequest());
+    expect(resumed.status).toBe(200);
+    expect(resumed.headers.get("set-cookie")).toContain("sf_analytics_choice=; Path=/; Max-Age=0");
     expect(checks.closeCheckout).toHaveBeenCalledTimes(1);
     expect(checks.cancelSubscriptions).toHaveBeenCalledTimes(1);
     expect(checks.release).toHaveBeenCalledTimes(2);

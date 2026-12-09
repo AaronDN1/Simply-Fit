@@ -1,6 +1,5 @@
 "use client";
 
-import posthog from "posthog-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { changedProfileFields, newerStamp, ProfileConflictError, revertProfileFields } from "./profile-save";
 import { defaultSettings, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type Snapshot, type WorkoutLog } from "./types";
@@ -100,10 +99,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const session = await getSessionUser();
       setActor(session);
-      // Identify the account that actually signed in (not an impersonated one). Skip when already identified as this user.
-      if (session && posthog.__loaded && posthog.get_distinct_id() !== session.id) {
-        posthog.identify(session.id, { ...(session.email ? { email: session.email } : {}), ...(session.name ? { name: session.name } : {}) });
-      }
       if (!session) {
         writeImpersonation(null);
         setUser(null);

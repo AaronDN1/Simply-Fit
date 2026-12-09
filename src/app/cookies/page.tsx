@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CookiePreferencesButton } from "@/components/cookie-preferences";
 import { LegalDocument, LegalSection, SupportEmail } from "@/components/legal/document";
 
 export const metadata: Metadata = { title: "Cookie notice" };
@@ -7,16 +8,19 @@ export default function CookiesPage() {
   return (
     <LegalDocument
       title="Cookie notice"
-      lede="Simply Fit uses cookies only to keep you signed in. It does not use advertising cookies or analytics cookies."
+      lede="Simply Fit uses essential cookies to keep the site working. You can choose whether to enable analytics."
     >
       <LegalSection title="Sign-in cookies">
         <p>
           When the hosted app is running, Supabase Auth sets cookies in your browser so the server knows which account is signed in. They are required for the account to work. “Remember me” keeps that sign-in on the device. If you leave it unchecked, the sign-in is meant to end when the browser session ends.
         </p>
         <p>These cookies are not used to follow you across other websites.</p>
+        <p>We also use a cookie to remember your cookie preference for up to six months.</p>
       </LegalSection>
-      <LegalSection title="What we don't set">
-        <p>There is no advertising cookie, no third-party analytics cookie, and no cookie banner asking you to accept tracking. The product-analytics switch that used to appear in Settings did not record anything, and it has been removed.</p>
+      <LegalSection title="Optional analytics">
+        <p>Accept all allows optional analytics for signed-in users aged 18 or older whose saved profile confirms their age. Analytics stays off for people under 18, people whose age we cannot establish from their profile, signed-out visitors, and the local demo.</p>
+        <p>Our server sends PostHog only limited counts of setup completions and checkout starts. PostHog does not set cookies in your browser or record your session. Choose Only essentials to keep optional analytics off. You can change your choice for this browser at any time.</p>
+        <div><CookiePreferencesButton /></div>
       </LegalSection>
       <LegalSection title="Local demo mode">
         <p>
@@ -27,9 +31,6 @@ export default function CookiesPage() {
         <p>
           Questions about these cookies go to <SupportEmail />.
         </p>
-      </LegalSection>
-      <LegalSection title="If this changes">
-        <p>If Simply Fit later adds optional analytics, it will ask before setting anything that isn't required for sign-in, and this page will be updated.</p>
       </LegalSection>
     </LegalDocument>
   );

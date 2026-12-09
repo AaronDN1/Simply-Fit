@@ -1,14 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-import posthog from "posthog-js";
-
-export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  useEffect(() => {
-    // Root-layout errors are swallowed by this boundary, so report them to PostHog Error Tracking here.
-    posthog.captureException(error);
-  }, [error]);
-
+export default function GlobalError({ reset }: { reset: () => void }) {
   return (
     <html lang="en">
       <body style={{ margin: 0, minHeight: "100vh", display: "grid", placeItems: "center", background: "#f2f0ea", color: "#161614", fontFamily: "Georgia, serif" }}>

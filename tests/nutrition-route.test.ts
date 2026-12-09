@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   modelOptions: vi.fn(),
 }));
 
-vi.mock("@/lib/ai/server", () => ({
+vi.mock("@/lib/ai/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/ai/server")>(),
   SAFETY_PRINCIPLES: "Be safe.",
   aiFailureMessage: () => "The AI service could not complete this estimate. Please try again.",
   cloudError: (decision: { error: string; status: number }) => Response.json({ error: decision.error }, { status: decision.status }),
@@ -41,10 +42,10 @@ function reply(value: unknown) {
   return JSON.stringify(value);
 }
 
-function request(body: unknown) {
+function request(body: unknown, analyticsHeaders: Record<string, string> = {}) {
   return new Request("http://test.local/api/ai/nutrition", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: "http://test.local", ...analyticsHeaders },
     body: JSON.stringify(body),
   });
 }
@@ -162,11 +163,16 @@ describe("nutrition route: validation and repair", () => {
     mocks.completionText
       .mockResolvedValueOnce(reply({ status: "ready", reply: "ok", meal: null, mealName: "Eggs", ops: [wrong] }))
       .mockResolvedValueOnce(reply({ status: "ready", reply: "Corrected.", meal: null, mealName: "Eggs", ops: [EGGS] }));
-    const res = await POST(request({ messages: [{ role: "user", content: "2 eggs" }] }));
+    const sessionId = "01234567-89ab-4cde-8f01-23456789abcd";
+    const res = await POST(request({ messages: [{ role: "user", content: "2 eggs" }] }, {
+      cookie: "sf_analytics_choice=all",
+      "x-posthog-session-id": sessionId,
+    }));
     const json = await res.json();
     expect(json.status).toBe("ready");
     expect(json.items[0].calories).toBe(143);
     expect(mocks.completionText).toHaveBeenCalledTimes(2);
+    expect(mocks.completionText.mock.calls.every((call) => call.length === 4)).toBe(true);
     const repairTurn = sentTurns(1).at(-1)!.content as string;
     expect(repairTurn).toMatch(/could not be used/);
     expect(repairTurn).toMatch(/does not match its macros/);
