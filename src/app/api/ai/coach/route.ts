@@ -196,7 +196,7 @@ export async function POST(req: Request) {
     });
   }
 
-  const openai = getOpenAI();
+  const openai = getOpenAI(req);
   const admin = getSupabaseAdmin();
   if (!openai || !admin || !auth.user) return NextResponse.json({ error: "AI is unavailable." }, { status: 503 });
 

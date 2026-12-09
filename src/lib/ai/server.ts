@@ -1,6 +1,9 @@
 import "server-only";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import OpenAI from "openai";
+import { OpenAI as PostHogOpenAI } from "@posthog/ai/openai";
+import { PostHog } from "posthog-node";
+import { readAnalyticsChoice } from "@/lib/analytics-consent";
 import { getSupabaseAdmin, loadOwnAiProfile } from "@/lib/supabase/server";
 import { consumePlanUsage, readBillingAccount, refundPlanUsage, serverEntitlements, type UsageItem } from "@/lib/billing-store";
 import { decodeAttachment } from "@/lib/ai-attachment-check";
@@ -11,9 +14,42 @@ import { safeError } from "@/lib/safe-log";
 
 let client: OpenAI | null = null;
 
-export function getOpenAI() {
+let posthog: PostHog | null = null;
+/** No conversation id exists, so one server process is one AI Observability session. */
+const AI_SESSION_ID = crypto.randomUUID();
+const traces = new WeakMap<object, { posthogTraceId: string; posthogProperties: Record<string, string> }>();
+
+/**
+ * AI Observability generations are sent only when the visitor chose Accept all. Privacy mode keeps prompts, replies,
+ * and attachments out of PostHog, and no user id is attached, so events stay anonymous.
+ */
+function observedOpenAI(req: Request) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || readAnalyticsChoice(req.headers.get("cookie") ?? "") !== "all") return null;
+  const token = (process.env.POSTHOG_PROJECT_TOKEN ?? process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN)?.trim();
+  const host = (process.env.POSTHOG_HOST ?? process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com").trim().replace(/\/$/, "");
+  if (!token) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once POSTHOG_PROJECT_TOKEN is configured");
+    }
+    return null;
+  }
+  if (host !== "https://us.i.posthog.com" && host !== "https://eu.i.posthog.com") return null;
+  const ph = posthog ??= new PostHog(token, { host, privacyMode: true, flushAt: 1, flushInterval: 0, requestTimeout: 2000, fetchRetryCount: 0 });
+  try {
+    after(() => ph.flush().catch(() => {}));
+  } catch {
+    // Outside a request there is nothing to flush after.
+  }
+  const observed = new PostHogOpenAI({ apiKey, timeout: 25_000, maxRetries: 0, posthog: ph });
+  traces.set(observed, { posthogTraceId: crypto.randomUUID(), posthogProperties: { $ai_session_id: AI_SESSION_ID } });
+  return observed;
+}
+
+/** Pass the request so consenting visitors' calls are observed. One call to this function is one turn, so one trace. */
+export function getOpenAI(req?: Request) {
   if (!process.env.OPENAI_API_KEY) return null;
-  return client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 25_000, maxRetries: 0 });
+  return (req && observedOpenAI(req)) || (client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 25_000, maxRetries: 0 }));
 }
 
 type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high";
@@ -40,7 +76,7 @@ export function modelOptions({ maxTokens, temperature }: { maxTokens: number; te
 /** A single provider attempt. Only nutrition's explicit validation step can request a repair. */
 export async function completionText(openai: OpenAI, body: Record<string, unknown>, signal: AbortSignal, reserve: ReserveProviderCall) {
   await reserve("completion", signal);
-  const completion = await openai.chat.completions.create({ ...body, store: false } as never, { signal });
+  const completion = await openai.chat.completions.create({ ...body, ...traces.get(openai), store: false } as never, { signal });
   const content = completion.choices[0]?.message?.content?.trim();
   if (content) return content;
   const refusal = completion.choices[0]?.message?.refusal;

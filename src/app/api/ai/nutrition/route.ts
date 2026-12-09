@@ -201,7 +201,7 @@ export async function POST(req: Request) {
   if (decision.mode === "offline") return offlineReply();
 
   const userId = auth.user?.id;
-  const openai = getOpenAI();
+  const openai = getOpenAI(req);
   const admin = getSupabaseAdmin();
   if (!userId || !openai || !admin || !signingReady()) {
     return NextResponse.json({ error: "AI is unavailable right now. Please try again in a moment." }, { status: 503 });
