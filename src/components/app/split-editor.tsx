@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import posthog from "posthog-js";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
@@ -369,6 +370,7 @@ export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolea
         useCloud: cloud,
         attachments: cloud ? currentAttachments : undefined,
       }, 70_000);
+      posthog.capture("ai_coach_split_generated", { engine: res.engine, has_attachments: currentAttachments.length > 0, warning_count: res.warnings?.length ?? 0 });
       setResult(res);
       setMessages((m) => [...m, { role: "user", content: userMessage }, { role: "assistant", content: res.reply }]);
       setText("");

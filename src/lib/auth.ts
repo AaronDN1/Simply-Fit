@@ -1,5 +1,6 @@
 "use client";
 
+import posthog from "posthog-js";
 import { getSupabaseBrowser } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import { uid } from "./utils";
@@ -233,6 +234,7 @@ export async function linkGoogle() {
 
 export async function signOut() {
   writeImpersonation(null);
+  if (posthog.__loaded) posthog.reset();
   const sb = getSupabaseBrowser();
   if (sb) await sb.auth.signOut();
   else {
@@ -256,7 +258,15 @@ export async function deleteAccount() {
     const res = await fetch("/api/account/delete", { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't delete your account.");
     await sb.auth.signOut({ scope: "local" });
+    if (posthog.__loaded) {
+      posthog.capture("account_deleted", { auth_mode: "supabase" });
+      posthog.reset();
+    }
     return;
+  }
+  if (posthog.__loaded) {
+    posthog.capture("account_deleted", { auth_mode: "demo" });
+    posthog.reset();
   }
   const id = storedSessionId();
   if (id) {

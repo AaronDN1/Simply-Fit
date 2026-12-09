@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import posthog from "posthog-js";
 import { Check, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSessionUser } from "@/lib/auth";
@@ -155,6 +156,7 @@ export async function startPlan(plan: AccountTier, next: string) {
     return;
   }
   if (!res.ok || !data?.url) throw new Error(billingError(data?.error, "Couldn't open billing."));
+  posthog.capture("checkout_started", { plan });
   window.location.assign(data.url);
 }
 

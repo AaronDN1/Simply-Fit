@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import posthog from "posthog-js";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
@@ -55,11 +56,13 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
       if (mode === "signup") {
         const legal = await currentPendingLegal();
         const { needsConfirmation } = await signUpWithEmail(email.trim(), password, name.trim(), afterAccount, legal);
+        posthog.capture("user_signed_up", { method: "email", requested_plan: paidPlan, needs_email_confirmation: needsConfirmation });
         if (needsConfirmation) return setSent(true);
         window.location.assign(afterAccount);
         return;
       }
       await signInWithEmail(email.trim(), password, remember);
+      posthog.capture("user_signed_in", { method: "email", remember_me: remember, requested_plan: paidPlan });
       window.location.assign(paidPlan ? afterAccount : next);
       return;
     } catch (err) {
@@ -73,6 +76,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
     setError(null);
     if (mode === "signup" && (!agreedTerms || !agreedPrivacy)) return setError("Check both boxes. An account requires the Terms of Service and the Privacy Policy.");
     setLoading("google");
+    posthog.capture("google_auth_started", { mode, requested_plan: paidPlan });
     try {
       if (mode === "signup") stashPendingLegal(await currentPendingLegal());
       await signInWithGoogle(paidPlan ? afterAccount : mode === "signup" ? "/onboarding" : next, remember);
