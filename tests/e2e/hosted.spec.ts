@@ -24,7 +24,7 @@ test("a new user at 16 can onboard, log a day, export their account, and delete 
 
   await expect(page.getByRole("heading", { name: "Before you continue" })).toBeVisible();
   await page.getByText("Manage my account without accepting").click();
-  await expect(page.getByRole("link", { name: "Download my data" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download my data" })).toBeVisible();
   const stale = await page.request.post("/api/account/consent", {
     headers: { origin: new URL(page.url()).origin },
     data: { source: "gate", versions: { terms: "stale", privacy: "stale" } },
