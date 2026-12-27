@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { pageBounds } from "@/lib/account-export";
+import { isCrossSiteCookieSession } from "@/lib/origin";
 import { consumePlanUsage } from "@/lib/billing-store";
 import { profileFromRow, toCardio, toDaily, toFood, toWorkout } from "@/lib/data/rows";
 import { SUPPORT_EMAIL } from "@/lib/legal";
@@ -35,6 +36,9 @@ async function readTable(supabase: SupabaseClient, userId: string, table: string
 
 /** Full account file. The signed-in role reads its own rows, so this is not limited to the dashboard's one-year window. */
 export async function GET(req: Request) {
+  if (isCrossSiteCookieSession(req)) {
+    return NextResponse.json({ error: "Request blocked." }, { status: 403, headers: SAFE_HEADERS });
+  }
   const auth = await getRequestUser(req);
   if (!auth.configured) return NextResponse.json({ error: "Not available in local demo mode." }, { status: 400 });
   if (!auth.user || !auth.token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

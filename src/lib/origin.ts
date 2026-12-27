@@ -16,6 +16,40 @@ function siteOrigin(): string | null {
   }
 }
 
+function allowedOrigins(req: Request) {
+  const allowed = new Set([new URL(req.url).origin]);
+  const configured = siteOrigin();
+  if (configured) allowed.add(configured);
+  return allowed;
+}
+
+/**
+ * Cookie sessions on sensitive reads (account export) must not run from another site.
+ * Bearer-authenticated calls are unchanged. When `Sec-Fetch-Site` is absent (tests, curl), only an explicit
+ * cross-origin `Origin` or `Referer` blocks the request.
+ */
+export function isCrossSiteCookieSession(req: Request): boolean {
+  if (req.headers.get("authorization")?.startsWith("Bearer ")) return false;
+  if (!req.headers.get("cookie")) return false;
+
+  const fetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+  if (fetchSite === "cross-site") return true;
+  if (fetchSite === "same-origin" || fetchSite === "same-site") return false;
+
+  const origin = req.headers.get("origin");
+  if (origin) return !allowedOrigins(req).has(origin);
+
+  const referer = req.headers.get("referer");
+  if (referer) {
+    try {
+      return !allowedOrigins(req).has(new URL(referer).origin);
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** True when the request is a write, carries cookies, and its Origin is missing or not this site. */
 export function isCrossSiteWrite(req: Request): boolean {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return false;
@@ -25,8 +59,5 @@ export function isCrossSiteWrite(req: Request): boolean {
 
   const origin = req.headers.get("origin");
   if (!origin) return true;
-  const allowed = new Set([new URL(req.url).origin]);
-  const configured = siteOrigin();
-  if (configured) allowed.add(configured);
-  return !allowed.has(origin);
+  return !allowedOrigins(req).has(origin);
 }

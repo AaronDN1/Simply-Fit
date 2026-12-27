@@ -13,9 +13,20 @@ const checks = vi.hoisted(() => ({
   log: vi.fn(),
 }));
 
+const billingSelect = vi.fn();
+
 vi.mock("@/lib/supabase/server", () => ({
   getRequestUser: () => ({ configured: true, user: { id: "test-user" }, token: "recent" }),
-  getSupabaseAdmin: () => ({ auth: { admin: { deleteUser: checks.deleteUser } } }),
+  getSupabaseAdmin: () => ({
+    auth: { admin: { deleteUser: checks.deleteUser } },
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: billingSelect,
+        }),
+      }),
+    }),
+  }),
 }));
 vi.mock("@/lib/aal", () => ({ hasRecentAuthentication: () => true }));
 vi.mock("@/lib/billing-store", () => ({
@@ -27,11 +38,27 @@ vi.mock("@/lib/stripe-server", () => ({
 }));
 vi.mock("@/lib/safe-log", () => ({ safeError: checks.log }));
 
-import { POST } from "@/app/api/account/delete/route";
+import { GET, POST } from "@/app/api/account/delete/route";
 
 function deleteRequest() {
   return new Request("https://test.example/api/account/delete", { method: "POST", headers: { authorization: "Bearer recent" } });
 }
+
+describe("account deletion status", () => {
+  beforeEach(() => {
+    billingSelect.mockResolvedValue({ data: { deletion_state: null }, error: null });
+  });
+
+  it("blocks cross-site cookie reads", async () => {
+    const res = await GET(
+      new Request("https://test.example/api/account/delete", {
+        headers: { cookie: "s=1", "sec-fetch-site": "cross-site" },
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(billingSelect).not.toHaveBeenCalled();
+  });
+});
 
 describe("account deletion recovery", () => {
   let checkpoint: BillingAccountRecord["deletionState"];

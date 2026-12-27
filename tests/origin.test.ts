@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isCrossSiteWrite } from "@/lib/origin";
+import { isCrossSiteCookieSession, isCrossSiteWrite } from "@/lib/origin";
 
 const SITE = "https://simplyfit.example";
 
@@ -54,5 +54,32 @@ describe("cross-site write check", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "not a url");
     expect(isCrossSiteWrite(req("POST", { cookie: "a=1", origin: "https://evil.example" }))).toBe(true);
     expect(isCrossSiteWrite(req("POST", { cookie: "a=1", origin: SITE }))).toBe(false);
+  });
+});
+
+describe("cross-site cookie session reads", () => {
+  it("allows bearer-authenticated export calls from any origin", () => {
+    const request = new Request(`${SITE}/api/account/export`, {
+      method: "GET",
+      headers: { cookie: "a=1", authorization: "Bearer tok", origin: "https://evil.example" },
+    });
+    expect(isCrossSiteCookieSession(request)).toBe(false);
+  });
+
+  it("blocks cross-site navigation that still sends session cookies", () => {
+    const request = new Request(`${SITE}/api/account/export`, {
+      method: "GET",
+      headers: { cookie: "a=1", "sec-fetch-site": "cross-site" },
+    });
+    expect(isCrossSiteCookieSession(request)).toBe(true);
+  });
+
+  it("allows same-origin cookie export and cookie-less probes", () => {
+    expect(
+      isCrossSiteCookieSession(
+        new Request(`${SITE}/api/account/export`, { headers: { cookie: "a=1", "sec-fetch-site": "same-origin" } }),
+      ),
+    ).toBe(false);
+    expect(isCrossSiteCookieSession(new Request(`${SITE}/api/account/export`))).toBe(false);
   });
 });

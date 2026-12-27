@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isCrossSiteWrite } from "@/lib/origin";
+import { isCrossSiteCookieSession, isCrossSiteWrite } from "@/lib/origin";
 import { accountDeletionPlan } from "@/lib/account-delete";
 import { claimCheckout, readBillingAccount, releaseCheckout, saveBillingAccount } from "@/lib/billing-store";
 import { assertOwnedCustomer, cancelAllSubscriptions, closeCustomerCheckout, currentStripeLivemode, getStripe } from "@/lib/stripe-server";
@@ -12,6 +12,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
+  if (isCrossSiteCookieSession(req)) {
+    return NextResponse.json({ error: "Request blocked." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
   const auth = await getRequestUser(req);
   if (!auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const result = await getSupabaseAdmin()?.from("billing_accounts").select("deletion_state").eq("user_id", auth.user.id).maybeSingle();

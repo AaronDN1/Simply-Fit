@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LEGAL_DOCS, legalStatus, REQUIRED_LEGAL, type AcceptedLegal, type LegalDoc } from "./legal";
+import { safeError } from "./safe-log";
 import { mapBillingAccount, type BillingAccountRecord } from "./authority";
 import type { AccountAccess, BillingState } from "./types";
 import { getSupabaseAdmin } from "./supabase/server";
@@ -160,7 +161,7 @@ export type UsageItem = { bucket: string; period: string; amount: number; limit:
 export async function consumePlanUsage(admin: Admin, userId: string, items: UsageItem[]): Promise<"ok" | "limited" | "unconfigured"> {
   const { data, error } = await admin.rpc("consume_plan_usage", { p_user: userId, p_items: items });
   if (error || typeof data !== "boolean") {
-    console.error("plan usage", error?.code ?? "empty");
+    safeError("plan usage", error ?? new Error("empty"));
     return "unconfigured";
   }
   return data ? "ok" : "limited";

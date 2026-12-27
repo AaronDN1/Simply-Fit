@@ -15,6 +15,7 @@ import { readAccess } from "@/lib/admin";
 import { consumeAdminReturn } from "@/lib/impersonation";
 import { accessToken, authMode, deleteAccount, signOut } from "@/lib/auth";
 import { openBillingPortal } from "@/components/billing/plan-cards";
+import { downloadAccountExport } from "@/lib/account-export-client";
 
 /** Keeps signed-out users out, records legal acceptance, and sends new accounts through onboarding. */
 export function AppGate({ children }: { children: React.ReactNode }) {
@@ -197,7 +198,15 @@ function LegalGate({ onAccept, saving, error, hasBilling }: { onAccept: () => vo
         <details className="mt-5 text-sm">
           <summary className="cursor-pointer font-medium">Manage my account without accepting</summary>
           <div className="mt-3 flex flex-wrap gap-2">
-            {authMode === "supabase" && <a className="self-center underline" href="/api/account/export">Download my data</a>}
+            {authMode === "supabase" && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void accountAction(async () => downloadAccountExport(await accessToken()))}
+              >
+                Download my data
+              </Button>
+            )}
             {hasBilling && <Button variant="secondary" disabled={busy} onClick={() => void accountAction(openBillingPortal)}>Manage billing</Button>}
             <Button variant="secondary" disabled={busy} onClick={() => void accountAction(async () => { await signOut(); window.location.assign("/"); })}>Sign out</Button>
             <Button variant="secondary" disabled={busy} onClick={() => setConfirmDelete((value) => !value)}>Delete account</Button>

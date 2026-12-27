@@ -114,4 +114,14 @@ describe("requireAdmin gate", () => {
     const result = await requireAdmin(req());
     expect("error" in result && result.error.status).toBe(403);
   });
+
+  it("blocks cross-site cookie writes before checking credentials", async () => {
+    const crossSite = new Request("https://app.example/api/admin/users", {
+      method: "POST",
+      headers: { cookie: "sb=session", origin: "https://evil.example" },
+    });
+    const result = await requireAdmin(crossSite);
+    expect("error" in result && result.error.status).toBe(403);
+    expect(mocks.getRequestUser).not.toHaveBeenCalled();
+  });
 });

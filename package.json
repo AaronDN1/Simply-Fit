@@ -12,7 +12,16 @@
     "test:e2e": "playwright test --project=api --project=desktop-chrome --project=mobile-chrome --project=mobile-webkit",
     "test:e2e:hosted": "node scripts/e2e-hosted.mjs",
     "test:e2e:production": "node scripts/e2e-production.mjs",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "verify": "npm run lint && npm run typecheck && npm test",
+    "verify:audit": "npm audit --audit-level=high && npm run verify",
+    "build:ci": "node scripts/build-ci.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs",
+    "check:env-example": "node scripts/check-env-example.mjs",
+    "verify:release": "npm run check:migrations && npm run check:env-example && npm run verify:audit && npm run build:ci",
+    "poll:ci": "node scripts/poll-github-ci.mjs",
+    "verify:land": "npm run verify:release && playwright test --project=api",
+    "land": "node scripts/land.mjs"
   },
   "dependencies": {
     "@posthog/ai": "^8.24.2",

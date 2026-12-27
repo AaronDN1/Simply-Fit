@@ -46,4 +46,25 @@ test.describe("adversarial API", () => {
     });
     expect([401, 400]).toContain(res.status());
   });
+
+  test("cross-site cookie export and writes are blocked", async ({ request }) => {
+    const crossSite = { cookie: "fake-session=1", "sec-fetch-site": "cross-site" };
+    expect((await request.get("/api/account/export", { headers: crossSite })).status()).toBe(403);
+    expect(
+      (
+        await request.post("/api/account/consent", {
+          headers: { ...crossSite, "content-type": "application/json" },
+          data: { source: "gate", versions: { terms: "x", privacy: "y" } },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await request.post("/api/ai/nutrition", {
+          headers: { ...crossSite, "content-type": "application/json" },
+          data: { messages: [{ role: "user", content: "2 eggs" }] },
+        })
+      ).status(),
+    ).toBe(403);
+  });
 });

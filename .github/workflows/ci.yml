@@ -18,10 +18,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm audit --audit-level=high
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      - run: npm run check:migrations
+      - run: npm run check:env-example
+      - run: npm run verify:audit
+      - run: npm run build:ci
       - run: npx playwright install chromium webkit --with-deps
       - run: npm run test:e2e
       - run: npm run test:e2e -- --grep "explore sample data"

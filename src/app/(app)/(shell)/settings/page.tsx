@@ -13,6 +13,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useStore } from "@/lib/store";
 import { accessToken, deleteAccount, linkGoogle, linkedProviders, signOut, updateEmail, updatePassword } from "@/lib/auth";
+import { downloadAccountExport } from "@/lib/account-export-client";
 import { detectDevice, HEALTH_SYNC_UI, nativeBridge, PLATFORM_LABEL, type HealthPlatform } from "@/lib/health";
 import { LegalLinks, SupportEmail } from "@/components/legal/document";
 import { AI_NOTICE_COPY } from "@/lib/legal";
@@ -154,10 +155,7 @@ export default function SettingsPage() {
     setExporting(true);
     setExportError(null);
     try {
-      const token = await accessToken();
-      const res = await fetch("/api/account/export", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Export failed.");
-      downloadJson(await res.blob());
+      await downloadAccountExport(await accessToken());
       toast("Export downloaded");
     } catch (error) {
       setExportError(error instanceof Error ? error.message : "Export failed.");

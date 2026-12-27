@@ -1,6 +1,14 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
+const repoRoot = path.dirname(fileURLToPath(import.meta.url));
+
 const nextConfig: NextConfig = {
+  turbopack: {
+    // A package-lock.json outside this repo (e.g. on the Desktop) must not become the Turbopack root.
+    root: repoRoot,
+  },
   distDir: process.env.NEXT_DIST_DIR,
   reactStrictMode: true,
   poweredByHeader: false,

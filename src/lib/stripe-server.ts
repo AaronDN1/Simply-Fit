@@ -7,6 +7,7 @@ import { runBillingCustomerWork } from "@/lib/billing-customer-queue";
 import { catalogPriceMatches, StripeCatalogError, type CatalogSpec } from "@/lib/stripe-catalog";
 import { subscriptionIdsToCancel } from "@/lib/account-delete";
 import { duplicateLiveSubscriptionIds, stripeLivemodeFromKey, subscriptionToKeep } from "@/lib/billing-safety";
+import { safeError } from "@/lib/safe-log";
 import { stripeCustomerAttachable } from "@/lib/plan-limits";
 import { preferredOrigin } from "@/lib/site-url";
 import type { AccountAccess, BillingState } from "@/lib/types";
@@ -42,7 +43,7 @@ export function publicOrigin(requestUrl: string) {
 export function billingFailure(error: unknown) {
   if (error instanceof StripeCatalogError) return error.message;
   const record = typeof error === "object" && error !== null ? (error as { type?: string; code?: string; message?: string }) : {};
-  console.error("[billing]", record.type || "error", record.code || "unknown");
+  safeError("billing", record.code ? { code: record.code, status: 502 } : error);
   const raw = record.message || (error instanceof Error ? error.message : "");
   if (record.type === "StripeAuthenticationError" || /api key/i.test(raw) || /(?:sk|rk)_(?:live|test)_|\*{6,}|whsec_/i.test(raw)) {
     return "Billing couldn't reach Stripe. Try again in a moment.";
@@ -413,9 +414,9 @@ export async function syncCustomerSubscription(
     } finally {
       try {
         const release = await admin.rpc("release_billing_sync", args);
-        if (release.error) console.error("[billing] could not release sync lease", release.error.code);
-      } catch {
-        console.error("[billing] could not release sync lease");
+        if (release.error) safeError("billing sync lease", release.error);
+      } catch (error) {
+        safeError("billing sync lease", error);
       }
     }
   });
