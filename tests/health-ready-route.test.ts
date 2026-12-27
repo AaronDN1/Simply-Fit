@@ -8,6 +8,11 @@ vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: mocks.admin,
 }));
 
+vi.mock("@/lib/supabase/config", () => ({
+  SUPABASE_URL: "https://test.supabase.co",
+  SUPABASE_ANON_KEY: "anon-key",
+}));
+
 import { GET } from "@/app/api/health/ready/route";
 
 const TOKEN = "a".repeat(32);
@@ -21,8 +26,6 @@ function readyRequest(token?: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("READINESS_TOKEN", TOKEN);
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://test.supabase.co");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
 });
 
 afterEach(() => {
