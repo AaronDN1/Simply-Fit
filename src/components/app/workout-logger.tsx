@@ -33,7 +33,7 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
 
   async function start() {
     const l: WorkoutLog = { id: uid(), date: todayISO(), dayId: day.id, dayName: day.name, sets: emptySets(day, history), notes: "", startedAt: new Date().toISOString(), completedAt: null };
-    await saveWorkout(l);
+    try { await saveWorkout(l); } catch { toast("Could not start workout. Try again.", "error"); }
   }
 
   if (!log) {
@@ -76,8 +76,10 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
     latest.current = next;
     try {
       await saveWorkout(next);
+      return true;
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save set", "error");
+      return false;
     }
   }
 
@@ -110,7 +112,8 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
 
   async function swap(fromId: string, toId: string, alsoSplit: boolean) {
     const to = EXERCISE_BY_ID[toId];
-    await update((current) => current.map((s) => (s.exerciseId === fromId ? { ...s, exerciseId: to.id, exerciseName: to.name, done: false, weightKg: 0 } : s)));
+    const saved = await update((current) => current.map((s) => (s.exerciseId === fromId ? { ...s, exerciseId: to.id, exerciseName: to.name, done: false, weightKg: 0 } : s)));
+    if (!saved) return;
     if (alsoSplit && data.profile.split) {
       const days = data.profile.split.days.map((d) => (d.id !== day.id ? d : { ...d, exercises: d.exercises.map((e) => (e.exerciseId === fromId ? { ...e, exerciseId: to.id, name: to.name } : e)) }));
       await updateProfile({
@@ -126,7 +129,7 @@ export function WorkoutLogger({ day, log }: { day: WorkoutDay; log: WorkoutLog |
   }
 
   async function finish() {
-    await update((current) => current, { completedAt: new Date().toISOString() });
+    if (!await update((current) => current, { completedAt: new Date().toISOString() })) return;
     setRest(null);
     setCelebrate(true);
   }

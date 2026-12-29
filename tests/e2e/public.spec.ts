@@ -4,6 +4,30 @@ test.describe("marketing and auth shell", () => {
   test("landing page loads", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/Simply Fit/i);
+    if (process.env.PLAYWRIGHT_PRODUCTION_BUILD === "1" && test.info().project.name === "desktop-chrome") {
+      const stats = await page.evaluate(() => {
+        const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+        const scripts = resources.filter(r => new URL(r.name).pathname.endsWith(".js"));
+        return {
+          scriptKiB: Math.round(scripts.reduce((total, r) => total + r.encodedBodySize, 0) / 1024),
+          domReadyMs: Math.round((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).domContentLoadedEventEnd),
+        };
+      });
+      console.log("Landing page performance", stats);
+      expect(stats.scriptKiB).toBeGreaterThan(0);
+      expect(stats.scriptKiB).toBeLessThan(750);
+    }
+  });
+
+  test("login supports keyboard entry, named controls and narrow screens", async ({ page }) => {
+    await page.goto("/login");
+    const email = page.getByLabel("Email", { exact: true });
+    await email.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator('input[type="password"]')).toBeFocused();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    for (const button of await page.getByRole("button").all()) await expect(button).toHaveAccessibleName(/.+/);
   });
 
   test("login and signup pages load", async ({ page }) => {

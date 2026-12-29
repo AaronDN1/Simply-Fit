@@ -1,7 +1,7 @@
 import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { providerDayLimit } from "@/lib/launch";
-import { usagePeriod } from "@/lib/plan-limits";
+import { monthlyAiUnits, providerUnits, usagePeriod } from "@/lib/plan-limits";
 import type { AccountAccess } from "@/lib/types";
 
 export class ProviderBudgetUnavailable extends Error {
@@ -20,7 +20,7 @@ export function createProviderReservation(
   bucket: "nutrition" | "coach",
   images: number,
 ): ReserveProviderCall {
-  const monthlyLimit = plan === "paid" ? 1800 : plan === "unlimited" || plan === "granted" ? 3600 : 400;
+  const monthlyLimit = monthlyAiUnits(plan);
   const month = usagePeriod("month");
   return async (kind, signal) => {
     signal?.throwIfAborted();
@@ -28,7 +28,7 @@ export function createProviderReservation(
     const limit = providerDayLimit();
     if (!admin || !limit) throw new ProviderBudgetUnavailable();
     // Charge heavier calls more, and keep the reservation even if the provider fails.
-    const amount = kind === "transcription" ? 3 : (bucket === "coach" ? 9 : 4) + 2 * images;
+    const amount = providerUnits(kind, bucket, images);
     const { data, error } = await admin.rpc("reserve_ai_provider_for_user", {
       p_user: userId, p_period: month, p_units: amount, p_monthly_limit: monthlyLimit, p_daily_limit: limit,
     });

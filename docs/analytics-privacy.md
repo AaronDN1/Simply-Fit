@@ -2,6 +2,10 @@
 
 Simply Fit sends query-free `$pageview` events from the browser and two server event names, `onboarding_completed` and `checkout_started`, to PostHog. Before browser initialization or server delivery, the server checks consent, a signed-in account, and a confirmed age of 18 or older from the saved profile. Browser pageviews use random browser and session identifiers stored in local storage; server events use an independent random ID for each event. No identifier is mapped to an account. Person processing, GeoIP enrichment, automatic click/form capture, error capture, and session replay are disabled. Treat event data as potentially personal pending a privacy assessment.
 
+When a signed-in adult opts in and AI monitoring is configured, the OpenAI integration also reports model usage with privacy mode enabled. Each observed request gets fresh trace and session IDs. Validate the received fields in staging with synthetic inputs. Confirm that no meal text, images, voice, user IDs or attachments arrive in traces.
+
+Signing out clears the browser preference and stops capture. Switching accounts, impersonation and edits to intake suspend page tracking until eligibility can be checked again. Signed-in render failures use a separate, rate-limited operational signal with a fixed error code.
+
 ## Account deletion and earlier releases
 
 Choosing Only essentials, signing out, or deleting an account clears the current browser's analytics preference and PostHog storage and does not send a deletion event to PostHog. Current events cannot be looked up by account. Their lifetime is controlled by the PostHog project retention settings.

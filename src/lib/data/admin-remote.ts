@@ -24,7 +24,7 @@ export function createAdminActAdapter(userId: string): DataAdapter {
     deleteFood: (id: string) => call("deleteFood", { id }).then(() => undefined),
     upsertCardio: (entry: CardioEntry) => call("upsertCardio", entry).then(() => undefined),
     deleteCardio: (id: string) => call("deleteCardio", { id }).then(() => undefined),
-    upsertDaily: (log: DailyLog) => call("upsertDaily", log).then(() => undefined),
+    upsertDaily: (log: DailyLog, patch) => call("upsertDaily", { date: log.date, ...patch }).then(() => undefined),
     upsertWorkout: (log: WorkoutLog) => call("upsertWorkout", log).then(() => undefined),
     deleteWorkout: (id: string) => call("deleteWorkout", { id }).then(() => undefined),
     clearAll: () => call("clearAll").then(() => undefined),

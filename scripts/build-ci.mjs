@@ -10,5 +10,7 @@ const env = {
 };
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-const result = spawnSync(npm, ["run", "build"], { stdio: "inherit", shell: process.platform === "win32", env });
+// Windows workers can exit before Turbopack initializes CSS. Keep the deployment build unchanged.
+const args = process.platform === "win32" ? ["run", "build", "--", "--webpack"] : ["run", "build"];
+const result = spawnSync(npm, args, { stdio: "inherit", shell: process.platform === "win32", env });
 process.exit(result.status ?? 1);

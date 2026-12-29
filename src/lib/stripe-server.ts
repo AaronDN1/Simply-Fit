@@ -8,7 +8,7 @@ import { catalogPriceMatches, StripeCatalogError, type CatalogSpec } from "@/lib
 import { subscriptionIdsToCancel } from "@/lib/account-delete";
 import { duplicateLiveSubscriptionIds, stripeLivemodeFromKey, subscriptionToKeep } from "@/lib/billing-safety";
 import { safeError } from "@/lib/safe-log";
-import { stripeCustomerAttachable } from "@/lib/plan-limits";
+import { stripeCustomerAttachable } from "./plan-limits";
 import { preferredOrigin } from "@/lib/site-url";
 import type { AccountAccess, BillingState } from "@/lib/types";
 
@@ -370,8 +370,9 @@ export async function claimCustomerForUser(userId: string, email: string) {
   const admin = getSupabaseAdmin();
   if (!client || !admin || !email.trim()) return false;
   const current = await readBillingAccount(admin, userId);
-  if (current.customerId) return false;
+  if (current.customerId || current.disabledAt || current.deletionState) return false;
   const listed = await client.customers.list({ email: email.trim(), limit: 10 });
+  // Never claim a legacy customer based on email alone.
   const candidates = listed.data.filter((customer) => stripeCustomerAttachable(customer.metadata?.user_id, userId));
   let chosen: Stripe.Customer | null = null;
   for (const customer of candidates) {
@@ -384,9 +385,6 @@ export async function claimCustomerForUser(userId: string, email: string) {
     if (subs.length) chosen ??= customer;
   }
   if (!chosen) return false;
-  if (chosen.metadata?.user_id !== userId) {
-    await client.customers.update(chosen.id, { metadata: { ...(chosen.metadata ?? {}), user_id: userId } });
-  }
   try {
     await rememberBillingCustomer(admin, userId, chosen.id);
     const livemode = currentStripeLivemode();
@@ -514,6 +512,7 @@ export async function cancelSubscriptionsForDisable(account: {
   if (ownership !== "ok") {
     throw new Error("The subscription could not be verified in this Stripe mode, so the account was not disabled.");
   }
+  await closeCustomerCheckout(customerId);
   const canceled = await cancelAllSubscriptions(customerId);
   const admin = getSupabaseAdmin();
   if (admin && account && account.stripeLivemode == null) await saveBillingAccount(admin, account.userId, { stripeLivemode: mode });

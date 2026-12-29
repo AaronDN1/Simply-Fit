@@ -10,6 +10,7 @@ import { NutritionChat, MEAL_LABEL } from "@/components/app/nutrition-chat";
 import { MacroEditor } from "@/components/app/macro-editor";
 import { FoodSheet } from "@/components/app/food-sheet";
 import { SavedMeals } from "@/components/app/saved-meals";
+import { RECENT_FOOD_DAYS } from "@/lib/data/supabase";
 import { useStore } from "@/lib/store";
 import { useToast } from "@/components/ui/toast";
 import { totalsFor } from "@/lib/stats";
@@ -19,7 +20,7 @@ import { addDays, relativeDayLabel, todayISO } from "@/lib/utils";
 const MEALS: Meal[] = ["breakfast", "lunch", "dinner", "snack"];
 
 export default function NutritionPage() {
-  const { data, updateProfile } = useStore();
+  const { data, updateProfile, loadFoodDay, impersonating } = useStore();
   const toast = useToast();
   const plan = data.profile.plan!;
   const [date, setDate] = useState(todayISO);
@@ -28,6 +29,19 @@ export default function NutritionPage() {
   const remaining = plan.calorieTarget - totals.calories;
   const entries = data.foods.filter((f) => f.date === date).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const isToday = date === todayISO();
+  const [loadingDate, setLoadingDate] = useState(false);
+  async function navigateDay(offset: number) {
+    const next = addDays(date, offset);
+    setLoadingDate(true);
+    try {
+      if (next < addDays(todayISO(), -RECENT_FOOD_DAYS)) await loadFoodDay(next);
+      setDate(next);
+    } catch {
+      toast("Could not load that day. Please retry.", "error");
+    } finally {
+      setLoadingDate(false);
+    }
+  }
 
   async function saveMacros(next: typeof plan) {
     await updateProfile({ plan: next });
@@ -42,11 +56,11 @@ export default function NutritionPage() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <MacroEditor plan={plan} intake={data.profile.intake!} units={data.profile.settings.units} onApply={saveMacros} />
             <div className="flex items-center gap-1 rounded-full border border-line bg-surface p-1">
-              <button onClick={() => setDate(addDays(date, -1))} className="grid size-8 place-items-center rounded-full hover:bg-sunken" aria-label="Previous day">
+              <button disabled={loadingDate || (impersonating && date <= addDays(todayISO(), -365))} onClick={() => navigateDay(-1)} className="grid size-8 place-items-center rounded-full hover:bg-sunken" aria-label="Previous day">
                 <ChevronLeft className="size-4" />
               </button>
               <span className="min-w-[96px] text-center text-sm font-medium">{relativeDayLabel(date)}</span>
-              <button onClick={() => setDate(addDays(date, 1))} disabled={isToday} className="grid size-8 place-items-center rounded-full hover:bg-sunken disabled:opacity-30" aria-label="Next day">
+              <button onClick={() => navigateDay(1)} disabled={isToday || loadingDate} className="grid size-8 place-items-center rounded-full hover:bg-sunken disabled:opacity-30" aria-label="Next day">
                 <ChevronRight className="size-4" />
               </button>
             </div>

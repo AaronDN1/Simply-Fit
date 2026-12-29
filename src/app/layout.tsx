@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Script id="sw-reset" strategy="beforeInteractive" nonce={nonce}>
           {`(function(){if(!("serviceWorker"in navigator))return;navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(reg){reg.unregister()})})})();`}
         </Script>
-        <Providers hostedAi={hostedAi} paidCheckout={paidCheckout}>{children}</Providers>
+        <Providers hostedAi={hostedAi} paidCheckout={paidCheckout} sandbox={stripeLive === false}>{children}</Providers>
       </body>
     </html>
   );

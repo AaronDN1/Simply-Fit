@@ -1,3 +1,4 @@
+import { actionLimit } from "@/lib/action-limit";
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
@@ -20,8 +21,11 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Choose the free plan from the app." }, { status: 400 });
 
+  const limited = await actionLimit(admin, auth.user.id, "choose");
+  if (limited) return limited;
   try {
     const account = await readBillingAccount(admin, auth.user.id);
+    if (account.disabledAt || account.deletionState) return NextResponse.json({ error: "This account is unavailable." }, { status: 403 });
     if (account.plan === "paid" || account.plan === "unlimited" || account.plan === "granted") {
       return NextResponse.json({ error: "Change a paid plan from billing." }, { status: 409 });
     }

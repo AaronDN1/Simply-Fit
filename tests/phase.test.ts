@@ -76,7 +76,8 @@ describe("plan limits", () => {
     expect(savedMealCapMessage("free", 9)).toBeNull();
     expect(savedMealCapMessage("free", 10)).toBe("This plan saves up to 10 meals.");
     expect(stripeCustomerAttachable("someone-else", "me")).toBe(false);
-    expect(stripeCustomerAttachable(undefined, "me")).toBe(true);
+    expect(stripeCustomerAttachable(undefined, "me")).toBe(false);
+    expect(stripeCustomerAttachable("me", "me")).toBe(true);
     expect(usagePeriod("day", new Date("2026-11-30T17:05:09.000Z"))).toBe("2026-11-30");
     expect(usagePeriod("minute", new Date("2026-11-30T17:05:09.000Z"))).toBe("2026-11-30T17:05");
   });

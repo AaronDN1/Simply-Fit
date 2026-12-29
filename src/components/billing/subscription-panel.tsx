@@ -8,7 +8,7 @@ import { accountTier, planOffer, readBilling, type AccountTier } from "@/lib/bil
 import { BillingAssurance, PlanCards, openBillingPortal, startPlan } from "@/components/billing/plan-cards";
 
 export function SubscriptionPanel() {
-  const { data, mode, reload } = useStore();
+  const { data, mode, reload, impersonating } = useStore();
   const toast = useToast();
   const announced = useRef(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -32,6 +32,8 @@ export function SubscriptionPanel() {
       return () => timers.forEach((timer) => window.clearTimeout(timer));
     } else if (flag === "cancel") toast("Checkout canceled. Your plan is unchanged.");
   }, [reload, toast]);
+
+  if (impersonating) return <p>End impersonation to manage your own subscription.</p>;
 
   async function portal() {
     setError(null);

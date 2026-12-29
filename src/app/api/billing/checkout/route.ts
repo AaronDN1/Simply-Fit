@@ -1,3 +1,4 @@
+import { actionLimit } from "@/lib/action-limit";
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { z } from "zod";
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
 
+  const limited = await actionLimit(admin, auth.user.id, "checkout");
+  if (limited) return limited;
   const token = crypto.randomUUID();
   let claimed = false;
   try {
@@ -77,6 +80,7 @@ export async function POST(req: Request) {
     }
 
     const account = await readBillingAccount(admin, auth.user.id);
+    if (account.disabledAt) return NextResponse.json({ error: "This account is disabled." }, { status: 403 });
     if (account.deletionState) return NextResponse.json({ error: "Account deletion is pending. Open Settings to finish it." }, { status: 409 });
     const ownership = account.customerId && !(account.stripeLivemode != null && account.stripeLivemode !== mode)
       ? await assertOwnedCustomer(account.customerId, auth.user.id)
@@ -112,7 +116,7 @@ export async function POST(req: Request) {
     if (parsed.data.plan === "free") return NextResponse.json({ error: "Choose a plan." }, { status: 400 });
     const customerId = decision.customerId ?? await findOrCreateCustomer({
       userId: auth.user.id,
-      email: (data?.email as string | undefined) || auth.user.email,
+      email: auth.user.email,
       name: data?.display_name as string | undefined,
       idempotencyKey: `sf_customer_${token}`,
     });

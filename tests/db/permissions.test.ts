@@ -49,6 +49,32 @@ describe.skipIf(!enabled)("local database: cross-account isolation", () => {
     for (const account of [a, b]) if (account) await service.auth.admin.deleteUser(account.id);
   });
 
+  it("synchronizes Auth email changes and rejects log transfers by privileged writers", async () => {
+    const target = await makeAccount("identity");
+    try {
+      const email = "changed-" + target.email;
+      expect((await service.auth.admin.updateUserById(target.id, { email, email_confirm: true })).error).toBeNull();
+      const profile = await service.from("profiles").select("email").eq("id", target.id).single();
+      expect(profile.data?.email).toBe(email);
+      const row = food(target.id);
+      expect((await service.from("food_entries").insert(row)).error).toBeNull();
+      expect((await service.from("food_entries").upsert({ ...row, user_id: b.id })).error).not.toBeNull();
+    } finally {
+      await service.auth.admin.deleteUser(target.id);
+    }
+  });
+
+  it("blocks previously signed-in clients when disabled", async () => {
+    const target = await makeAccount("suspended");
+    try {
+      expect((await service.from("billing_accounts").update({ disabled_at: new Date().toISOString() }).eq("user_id", target.id)).error).toBeNull();
+      expect((await target.client.from("profiles").select("id")).data).toEqual([]);
+      expect((await target.client.from("food_entries").insert(food(target.id))).error).not.toBeNull();
+    } finally {
+      await service.auth.admin.deleteUser(target.id);
+    }
+  });
+
   it("anonymous callers read no profiles", async () => {
     const anon = createClient(URL, ANON, options);
     const res = await anon.from("profiles").select("id");

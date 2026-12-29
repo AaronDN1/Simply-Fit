@@ -10,7 +10,7 @@ import { Field, Input } from "@/components/ui/field";
 import { authMode, signInWithEmail, signInWithGoogle, signUpWithEmail, startDemoSession } from "@/lib/auth";
 import type { PaidPlan } from "@/lib/billing";
 import { LegalAcceptFields } from "@/components/legal/document";
-import { currentPendingLegal, stashPendingLegal } from "@/lib/legal-client";
+import { currentPendingLegal } from "@/lib/legal-client";
 import { safeInternalPath } from "@/lib/redirect";
 import { buildDemoSnapshot } from "@/lib/data/seed";
 import { readLocalSnapshot, writeLocalSnapshot } from "@/lib/data/local";
@@ -71,10 +71,8 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
 
   async function google() {
     setError(null);
-    if (mode === "signup" && (!agreedTerms || !agreedPrivacy)) return setError("Check both boxes. An account requires the Terms of Service and the Privacy Policy.");
     setLoading("google");
     try {
-      if (mode === "signup") stashPendingLegal(await currentPendingLegal());
       await signInWithGoogle(paidPlan ? afterAccount : mode === "signup" ? "/onboarding" : next, remember);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start Google sign-in.");
@@ -115,17 +113,7 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
               : "Sign in and pick up today's plan."}
       </p>
 
-      {mode === "signup" && (
-        <LegalAcceptFields
-          className="mt-6"
-          terms={agreedTerms}
-          privacy={agreedPrivacy}
-          onTerms={setAgreedTerms}
-          onPrivacy={setAgreedPrivacy}
-        />
-      )}
-
-      <Button variant="secondary" size="lg" className={mode === "signup" ? "mt-4 w-full" : "mt-7 w-full"} onClick={google} loading={loading === "google"}>
+      <Button variant="secondary" size="lg" className="mt-7 w-full" onClick={google} loading={loading === "google"}>
         <GoogleIcon /> {mode === "signup" ? "Sign up with Google" : "Continue with Google"}
       </Button>
 
@@ -151,6 +139,14 @@ export function AuthForm({ mode }: { mode: "signin" | "signup" }) {
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
           />
         </Field>
+        {mode === "signup" && (
+          <LegalAcceptFields
+            terms={agreedTerms}
+            privacy={agreedPrivacy}
+            onTerms={setAgreedTerms}
+            onPrivacy={setAgreedPrivacy}
+          />
+        )}
         {mode === "signin" && (
           <div className="flex items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-[13px] text-muted">

@@ -75,6 +75,12 @@ describe("training checks: equipment", () => {
 });
 
 describe("training checks: weekly volume", () => {
+  it("estimates seven calendar days for repeating rotations", () => {
+    const rotation = split([day("Push", [ex("bench_press", "Bench press", { sets: 6 })]), restDay()], true);
+    expect(weeklySetsByMuscle(rotation).get("chest")).toBe(21);
+    expect(checkSplit(rotation, FULL_GYM).some((w) => w.includes("21 hard sets"))).toBe(true);
+  });
+
   it("counts sets to the main muscle across the week", () => {
     const totals = weeklySetsByMuscle(cleanWeek());
     expect(totals.get("quads")).toBe(6);

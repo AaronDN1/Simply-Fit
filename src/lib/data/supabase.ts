@@ -12,6 +12,7 @@ import { addDays, todayISO } from "../utils";
 type Row = Record<string, unknown>;
 
 const HISTORY_DAYS = 365;
+export const RECENT_FOOD_DAYS = 30;
 
 function check<T extends { error: { message: string } | null }>(res: T) {
   if (res.error) throw new Error(res.error.message);
@@ -23,10 +24,18 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
   const since = addDays(todayISO(), -HISTORY_DAYS);
 
   return {
+    async loadFoodDay(date) {
+      const rows = await loadNewestFirst(async (from, to) => {
+        const response = await supabase.from("food_entries").select("*").eq("user_id", uid)
+          .eq("date", date).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+        return check(response).data ?? [];
+      });
+      return rows.map(toFood);
+    },
     async load() {
       const year = (table: "food_entries" | "cardio_entries" | "workout_logs", order: "created_at" | "date") =>
         loadNewestFirst(async (from, to) => {
-          const res = await supabase.from(table).select("*").eq("user_id", uid).gte("date", since).order(order, { ascending: false }).order("id", { ascending: false }).range(from, to);
+          const res = await supabase.from(table).select("*").eq("user_id", uid).gte("date", table === "food_entries" ? addDays(todayISO(), -RECENT_FOOD_DAYS) : since).order(order, { ascending: false }).order("id", { ascending: false }).range(from, to);
           check(res);
           return (res.data ?? []) as Row[];
         });
@@ -42,6 +51,12 @@ export function createSupabaseAdapter(supabase: SupabaseClient, user: { id: stri
       ]);
       [p, d, billing, consent, history].forEach(check);
 
+      if (billing.data?.disabled_at) {
+        return {
+          profile: profileFromRow({}, user, billing.data as Row, null),
+          foods: [], cardio: [], daily: [], workouts: [],
+        };
+      }
       let row = p.data as Row | null;
       if (!row) {
         const ins = await supabase

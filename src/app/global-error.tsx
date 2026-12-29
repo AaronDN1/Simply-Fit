@@ -1,6 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
+
 export default function GlobalError({ reset }: { reset: () => void }) {
+  useEffect(() => {
+    void fetch("/api/errors", { method: "POST", keepalive: true }).catch(() => {});
+  }, []);
   return (
     <html lang="en">
       <body style={{ margin: 0, minHeight: "100vh", display: "grid", placeItems: "center", background: "#f2f0ea", color: "#161614", fontFamily: "Georgia, serif" }}>

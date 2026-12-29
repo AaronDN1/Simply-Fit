@@ -44,7 +44,8 @@ const env = {
 };
 
 try {
-  const result = spawnSync(npx, ["playwright", "test", "--project=hosted", "--project=api"], {
+  const browser = process.env.E2E_WEBKIT === "1" ? "hosted-webkit" : "hosted";
+  const result = spawnSync(npx, ["playwright", "test", "--project=" + browser, "--project=api"], {
     stdio: "inherit",
     shell: process.platform === "win32",
     env,

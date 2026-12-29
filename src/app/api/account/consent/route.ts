@@ -1,3 +1,4 @@
+import { actionLimit } from "@/lib/action-limit";
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { currentRequiredDocs, readAcceptedLegal, recordConsent } from "@/lib/billing-store";
@@ -5,31 +6,12 @@ import { LEGAL_DOCS, legalStatus, PENDING_LEGAL_COOKIE, readPendingLegal, REQUIR
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
 import { safeError } from "@/lib/safe-log";
 
-function cookieValue(req: Request, name: string) {
-  const header = req.headers.get("cookie");
-  if (!header) return null;
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return rest.join("=");
-  }
-  return null;
-}
-
-function parseCookieJson(raw: string | null) {
-  if (!raw) return null;
-  try {
-    return JSON.parse(decodeURIComponent(raw));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Records acceptance only when the submitted versions are still the ones the server requires.
  *
  * source "gate": the person ticked the boxes on the agreement screen just now.
  * source "pending": the person ticked the boxes on the signup form. That acceptance rode through the confirmation email
- *   (user metadata) or the Google redirect (a short-lived cookie). It counts only if it names the versions required now.
+ *   (user metadata). It counts only if it names the versions required now.
  *   When it doesn't, we answer { accepted: false } and the app shows the agreement screen. Nothing is recorded.
  */
 export async function POST(req: Request) {
@@ -43,6 +25,8 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { source?: unknown; versions?: Partial<RequiredLegal> } | null;
   const source = body?.source;
   if (source !== "pending" && source !== "gate") return NextResponse.json({ error: "Choose how to record the agreement." }, { status: 400 });
+  const limited = await actionLimit(admin, auth.user.id, "consent");
+  if (limited) return limited;
   const userId = auth.user.id;
 
   try {
@@ -60,21 +44,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, accepted: true });
     }
 
-    const fromCookie = readPendingLegal(parseCookieJson(cookieValue(req, PENDING_LEGAL_COOKIE)), REQUIRED_LEGAL);
     const metadata = (auth.user.user_metadata ?? {}) as { legal_accepted?: unknown };
-    const fromMetadata = readPendingLegal(metadata.legal_accepted, REQUIRED_LEGAL);
-    const pending = fromCookie ?? fromMetadata;
-    const origin = fromCookie ? "oauth" : "signup";
+    const pending = readPendingLegal(metadata.legal_accepted, REQUIRED_LEGAL);
 
     let accepted = false;
     if (pending) {
       const docs = currentRequiredDocs();
-      await recordConsent(admin, userId, { terms: docs.terms, privacy: docs.privacy }, origin, pending.at);
+      await recordConsent(admin, userId, { terms: docs.terms, privacy: docs.privacy }, "signup", pending.at);
       accepted = legalStatus(REQUIRED_LEGAL, await readAcceptedLegal(admin, userId)).state === "accepted";
     }
     const res = NextResponse.json({ ok: true, accepted });
-    // The cookie is single-use whether or not it was honored.
-    if (cookieValue(req, PENDING_LEGAL_COOKIE)) res.cookies.set(PENDING_LEGAL_COOKIE, "", { path: "/", maxAge: 0 });
+    // Retire cookies from older signups without trusting them.
+    res.cookies.set(PENDING_LEGAL_COOKIE, "", { path: "/", maxAge: 0 });
     return res;
   } catch (error) {
     safeError("agreement", error);

@@ -4,6 +4,7 @@ const port = Number(process.env.PLAYWRIGHT_PORT ?? 3110);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid Playwright port");
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
 const productionBuild = process.env.PLAYWRIGHT_PRODUCTION_BUILD === "1";
+const bundler = (process.env.PLAYWRIGHT_WEBPACK === "1" || (process.platform === "win32" && process.env.PLAYWRIGHT_WEBPACK !== "0")) ? " --webpack" : "";
 const demo = process.env.PLAYWRIGHT_DEMO === "1";
 const launch = (argv: string) => `npx next ${argv} --hostname 127.0.0.1 --port ${port}`;
 
@@ -70,6 +71,11 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
     },
     {
+      name: "hosted-webkit",
+      testMatch: /hosted\.spec\.ts/,
+      use: { ...devices["iPhone 13"] },
+    },
+    {
       name: "production",
       testMatch: /production\.spec\.ts/,
       use: { baseURL: process.env.E2E_PRODUCTION_URL ?? "https://www.smplyfit.com" },
@@ -78,7 +84,7 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_SKIP_SERVER
     ? undefined
     : {
-        command: productionBuild ? `npm run build && ${launch("start")}` : launch("dev"),
+        command: productionBuild ? `npx next build${bundler} && ${launch("start")}` : launch("dev" + bundler),
         url: `${baseURL}/api/health`,
         reuseExistingServer: false,
         timeout: 180_000,

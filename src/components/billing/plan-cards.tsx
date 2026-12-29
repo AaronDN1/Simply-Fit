@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { captureAnalytics } from "@/lib/analytics-browser";
 import { Check, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getSessionUser } from "@/lib/auth";
+import { monthlyAiUnits } from "@/lib/plan-limits";
+import { getSessionUser, assertNotImpersonating } from "@/lib/auth";
 import { accountTier, PLAN_OFFERS, formatPlanPrice, type AccountTier, type PaidPlan } from "@/lib/billing";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -59,9 +60,10 @@ export function PlanCards({
   onChoose: (plan: AccountTier) => void;
 }) {
   const marketing = layout === "marketing";
-  const { paidCheckout } = useLaunchFeatures();
+  const { paidCheckout, sandbox } = useLaunchFeatures();
   return (
     <div className={cn("grid gap-4 md:grid-cols-3", marketing ? "" : "gap-3")}>
+      {sandbox && <p className="rounded-xl bg-honey-soft p-3 text-sm md:col-span-3">Stripe test mode. Use test cards only. No real payments are taken.</p>}
       {PLAN_OFFERS.map((offer) => {
         const selected = current === offer.id;
         const unavailable = offer.id !== "free" && !paidCheckout;
@@ -119,9 +121,11 @@ export function PlanCards({
                 {unavailable ? "Paid signups closed" : label}
               </Button>
             )}
+            <p className="mt-3 text-xs leading-relaxed text-muted">{monthlyAiUnits(offer.id).toLocaleString("en-US")} shared AI units per month. Daily limits also apply.</p>
           </article>
         );
       })}
+      <p className="text-xs leading-relaxed text-muted md:col-span-3">Each meal reply uses 4 units and each workout draft uses 9. Add 2 per photo and 3 per voice note. Follow-ups, retries and failed provider attempts also use units. Limits reset at midnight UTC each day or on the first of the month.</p>
     </div>
   );
 }
@@ -145,6 +149,7 @@ function billingError(message: string | undefined, fallback: string) {
 }
 
 export async function startPlan(plan: AccountTier, next: string) {
+  assertNotImpersonating();
   const res = await fetch("/api/billing/checkout", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -165,6 +170,7 @@ export async function startPaidCheckout(plan: PaidPlan, next: string) {
 }
 
 export async function openBillingPortal() {
+  assertNotImpersonating();
   const res = await fetch("/api/billing/portal", { method: "POST" });
   const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
   if (!res.ok || !data?.url) throw new Error(billingError(data?.error, "Couldn't open the billing portal."));

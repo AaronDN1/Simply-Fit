@@ -33,7 +33,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   const accepted = legal.state === "accepted";
   const [saving, setSaving] = useState(false);
   const [legalError, setLegalError] = useState<string | null>(null);
-  // A signup acceptance may be waiting on the server (email metadata or the Google cookie). Check once before prompting.
+  // A signup acceptance may be waiting on the server (email metadata). Check once before prompting.
   const [pendingChecked, setPendingChecked] = useState(false);
   const checking = useRef(false);
 
@@ -81,7 +81,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     return true;
   }
 
-  const needsPendingCheck = status === "ready" && legal.state === "needed" && authMode === "supabase" && !impersonating && !pendingChecked;
+  const needsPendingCheck = status === "ready" && legal.state === "needed" && authMode === "supabase" && !impersonating && !disabled && !pendingChecked;
   useEffect(() => {
     if (!needsPendingCheck || checking.current) return;
     checking.current = true;
@@ -130,12 +130,13 @@ export function AppGate({ children }: { children: React.ReactNode }) {
             className="mt-6"
             variant="secondary"
             onClick={async () => {
-              await signOut();
-              router.replace("/");
+              try { await signOut(); router.replace("/"); }
+              catch { setLegalError("Could not sign out. Please retry."); }
             }}
           >
             Sign out
           </Button>
+          {legalError && <p role="alert">{legalError}</p>}
         </div>
       </div>
     );
@@ -153,7 +154,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   return (
     <>
       {impersonating && <ImpersonationBar />}
-      <div className={impersonating ? "pt-12" : undefined}>{children}</div>
+      <div key={data.profile.id} className={impersonating ? "pt-12" : undefined}>{children}</div>
     </>
   );
 }

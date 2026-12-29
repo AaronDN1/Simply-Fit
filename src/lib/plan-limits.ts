@@ -39,6 +39,14 @@ export function limitsFor(plan: AccountAccess["plan"] | null | undefined): PlanL
   return FREE;
 }
 
+export function monthlyAiUnits(plan: AccountAccess["plan"] | null | undefined) {
+  return plan === "paid" ? 1800 : plan === "unlimited" || plan === "granted" ? 3600 : 400;
+}
+
+export function providerUnits(kind: "completion" | "transcription", bucket: "nutrition" | "coach", images: number) {
+  return kind === "transcription" ? 3 : (bucket === "coach" ? 9 : 4) + 2 * images;
+}
+
 export function usagePeriod(kind: "day" | "month" | "minute", now = new Date()) {
   const iso = now.toISOString();
   if (kind === "month") return iso.slice(0, 7);
@@ -46,9 +54,9 @@ export function usagePeriod(kind: "day" | "month" | "minute", now = new Date()) 
   return iso.slice(0, 10);
 }
 
-/** A Stripe customer may be attached only when it has no owner, or this user is already the owner. */
+/** Email-based recovery must verify the account already owns the customer. */
 export function stripeCustomerAttachable(owner: string | null | undefined, userId: string) {
-  return !owner || owner === userId;
+  return Boolean(owner) && owner === userId;
 }
 
 export function savedMealCapMessage(plan: AccountAccess["plan"] | null | undefined, count: number) {

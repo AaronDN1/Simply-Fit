@@ -1,3 +1,4 @@
+vi.mock("@/lib/action-limit", () => ({ actionLimit: async () => null }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REQUIRED_LEGAL } from "@/lib/legal";
 
@@ -81,15 +82,14 @@ describe("POST /api/account/consent", () => {
     expect(mocks.record).not.toHaveBeenCalled();
   });
 
-  it("honors a pending cookie and clears it", async () => {
+  it("ignores another signup’s pending cookie and clears it", async () => {
     const pending = { terms: REQUIRED_LEGAL.terms, privacy: REQUIRED_LEGAL.privacy, at: new Date().toISOString() };
     const encoded = encodeURIComponent(JSON.stringify(pending));
-    const afterRecord = { terms: REQUIRED_LEGAL.terms, privacy: REQUIRED_LEGAL.privacy };
-    mocks.readAccepted.mockResolvedValueOnce({}).mockResolvedValueOnce(afterRecord);
+    mocks.readAccepted.mockResolvedValue({});
     const res = await POST(consent({ source: "pending" }, `session=1; sf_legal_pending=${encoded}`));
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true, accepted: true });
-    expect(mocks.record).toHaveBeenCalled();
+    await expect(res.json()).resolves.toEqual({ ok: true, accepted: false });
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(res.headers.get("set-cookie")).toContain("sf_legal_pending=");
   });
 });

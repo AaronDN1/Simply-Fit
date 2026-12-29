@@ -1,7 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { createPlanPortal, createPortal } from "@/lib/stripe-server";
+import { cancelSubscriptionsForDisable, createPlanPortal, createPortal } from "@/lib/stripe-server";
 
 const mocks = vi.hoisted(() => ({
+  expire: vi.fn(),
+  cancel: vi.fn(),
   listPrices: vi.fn(),
   listConfigs: vi.fn(),
   listSubscriptions: vi.fn(),
@@ -11,7 +13,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("stripe", () => ({
   default: class {
     prices = { list: mocks.listPrices };
-    subscriptions = { list: mocks.listSubscriptions };
+    customers = { retrieve: async () => ({ metadata: { user_id: "u1" } }) };
+    checkout = { sessions: { list: async () => ({ data: [{ id: "open", mode: "subscription" }] }), expire: mocks.expire } };
+    subscriptions = { list: mocks.listSubscriptions, cancel: mocks.cancel };
     billingPortal = {
       configurations: { list: mocks.listConfigs },
       sessions: { create: mocks.createSession },
@@ -36,5 +40,13 @@ it("keeps management and cancellation available without reading any sales prices
     configuration: "config_manage",
     flow_data: expect.objectContaining({ type: "subscription_cancel", subscription_cancel: { subscription: "sub_existing" } }),
   }));
+  vi.unstubAllEnvs();
+});
+
+it("expires open checkouts before canceling on account disable", async () => {
+  await cancelSubscriptionsForDisable({ userId: "u1", customerId: "cus", stripeLivemode: false });
+  expect(mocks.expire).toHaveBeenCalledWith("open");
+  expect(mocks.cancel).toHaveBeenCalledWith("sub_existing");
+  expect(mocks.expire.mock.invocationCallOrder[0]).toBeLessThan(mocks.cancel.mock.invocationCallOrder[0]);
   vi.unstubAllEnvs();
 });

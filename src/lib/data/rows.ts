@@ -58,7 +58,7 @@ export function profileFromRow(
 ): Profile {
   return {
     id: user.id,
-    email: typeof row.email === "string" ? row.email : user.email,
+    email: user.email || (typeof row.email === "string" ? row.email : ""),
     displayName: typeof row.display_name === "string" ? row.display_name : "",
     intake: (row.intake as Profile["intake"]) ?? null,
     plan: (row.plan as Profile["plan"]) ?? null,

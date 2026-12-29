@@ -90,6 +90,11 @@ export function weeklySetsByMuscle(split: Split): Map<string, number> {
       totals.set(muscle, (totals.get(muscle) ?? 0) + ex.sets);
     }
   }
+  if (split.rotation && split.days.length) {
+    for (const [muscle, sets] of totals) {
+      totals.set(muscle, Math.round(sets * 70 / split.days.length) / 10);
+    }
+  }
   return totals;
 }
 

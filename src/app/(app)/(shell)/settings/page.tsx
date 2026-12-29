@@ -178,7 +178,7 @@ export default function SettingsPage() {
           <ProfileEditor />
         </Section>
 
-        <Section title="Account" description="Email, password, and sign-in methods.">
+        {!impersonating && <Section title="Account" description="Email, password, and sign-in methods.">
           <div className="space-y-4">
             <form
               className="flex items-end gap-2"
@@ -243,8 +243,8 @@ export default function SettingsPage() {
               <Button
                 variant="ghost"
                 onClick={async () => {
-                  await signOut();
-                  router.replace("/");
+                  try { await signOut(); router.replace("/"); }
+                  catch { toast("Could not sign out. Please retry.", "error"); }
                 }}
               >
                 <LogOut className="size-4" /> Sign out
@@ -254,7 +254,7 @@ export default function SettingsPage() {
               </Link>
             </div>
           </div>
-        </Section>
+        </Section>}
 
         {HEALTH_SYNC_UI && <Section id="health" title="Health data" description="Steps, sleep, workouts, and weight.">
           {nativePlatform ? (

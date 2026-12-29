@@ -14,8 +14,8 @@ export const LEGAL_DOCS: readonly LegalDoc[] = ["terms", "privacy", "ai_health_d
 export type RequiredLegal = Record<LegalDoc, string | null>;
 
 export const REQUIRED_LEGAL: RequiredLegal = {
-  terms: "2026-12-08",
-  privacy: "2026-12-08",
+  terms: "2026-12-27",
+  privacy: "2026-12-27",
   ai_health_data: null,
 };
 
@@ -29,7 +29,7 @@ export const MIN_AGE = 16;
 export const MAX_AGE = 90;
 export const ADULT_AGE = 18;
 
-export const LEGAL_UPDATED = "December 8, 2026";
+export const LEGAL_UPDATED = "December 27, 2026";
 
 /** Support and the main public address for the app. There is no other contact channel. */
 export const SUPPORT_EMAIL = "smplyfitsupport@gmail.com";
@@ -70,7 +70,7 @@ export function ageBlockMessage() {
 export const AI_NOTICE_COPY =
   "Meal text, photos, and voice notes are sent to OpenAI to produce an estimate, along with your diet preferences and allergies.";
 
-/** What a person agreed to at signup, carried through the confirmation email or the Google redirect. */
+/** What a person agreed to at signup, carried through the confirmation email. */
 export interface PendingLegal {
   terms: string;
   privacy: string;

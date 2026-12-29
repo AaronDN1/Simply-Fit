@@ -24,11 +24,16 @@ jobs:
       - run: npm run build:ci
       - run: npx playwright install chromium webkit --with-deps
       - run: npm run test:e2e
-      - run: npm run test:e2e -- --grep "explore sample data"
+        env:
+          PLAYWRIGHT_PRODUCTION_BUILD: "1"
+      - run: npm run test:e2e -- --grep "local demo persona"
         env:
           PLAYWRIGHT_DEMO: "1"
       - run: npx supabase start
       - run: npm run test:db
       - run: npm run test:e2e:hosted
+      - run: npm run test:e2e:hosted
+        env:
+          E2E_WEBKIT: "1"
       - run: npx supabase stop
         if: always()

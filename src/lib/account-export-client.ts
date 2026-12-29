@@ -8,6 +8,10 @@ export async function downloadAccountExport(token: string | null) {
     throw new Error(body?.error ?? "Export failed.");
   }
   const blob = await res.blob();
+  // A connection may end after HTTP 200. Never offer a truncated JSON file.
+  if (!(await blob.slice(-32).text()).trimEnd().endsWith('"complete":true}')) {
+    throw new Error("The download was interrupted. Please try again.");
+  }
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

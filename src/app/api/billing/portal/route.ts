@@ -1,3 +1,4 @@
+import { actionLimit } from "@/lib/action-limit";
 import { NextResponse } from "next/server";
 import { isCrossSiteWrite } from "@/lib/origin";
 import { getRequestUser, getSupabaseAdmin } from "@/lib/supabase/server";
@@ -15,6 +16,8 @@ export async function POST(req: Request) {
   if (!getStripe() || !getSupabaseAdmin()) return NextResponse.json({ error: "Payments aren't configured yet." }, { status: 503 });
 
   const admin = getSupabaseAdmin()!;
+  const limited = await actionLimit(admin, auth.user.id, "portal");
+  if (limited) return limited;
   let account: BillingAccountRecord;
   try {
     account = await readBillingAccount(admin, auth.user.id);

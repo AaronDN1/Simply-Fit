@@ -75,7 +75,7 @@ const DIETS = ["Vegetarian", "Vegan", "Pescatarian", "Halal", "Kosher", "Gluten-
 export default function OnboardingPage() {
   const router = useRouter();
   const toast = useToast();
-  const { data, updateProfile, actor } = useStore();
+  const { data, updateProfile, actor, impersonating } = useStore();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
   const [d, setD] = useState<Draft>(() => (data.profile.intake ? { ...DEFAULT, ...data.profile.intake } : DEFAULT));
@@ -129,7 +129,7 @@ export default function OnboardingPage() {
       const plan = generatePlan(intake, units);
       const split = recommendedSplit(intake, plan.levers.liftingDays);
       await updateProfile((p) => ({ intake, plan, split, settings: { ...p.settings, units }, onboardedAt: p.onboardedAt ?? new Date().toISOString() }));
-      captureAnalytics("onboarding_completed");
+      if (!impersonating) captureAnalytics("onboarding_completed");
       setReadyPlan(plan);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't save your plan.", "error");
@@ -143,7 +143,7 @@ export default function OnboardingPage() {
     const lines = assumptionLines(skipped, d);
     if (lines.length) sessionStorage.setItem("simplyfit:assumptions", JSON.stringify(lines));
     else sessionStorage.removeItem("simplyfit:assumptions");
-    if (accountTier(data.profile.settings.access?.plan) !== "free") {
+    if (impersonating || accountTier(data.profile.settings.access?.plan) !== "free") {
       router.replace("/plan?welcome=1");
       return;
     }

@@ -8,7 +8,7 @@ import { aalFromAccessToken } from "./aal";
 import { auditedAdminAction } from "./admin-audit";
 import { isCrossSiteWrite } from "./origin";
 import { mapBillingAccount, mapConsent, overlayAuthority, type BillingAccountRecord } from "./authority";
-import { saveBillingAccount } from "./billing-store";
+import { claimCheckout, releaseCheckout, saveBillingAccount } from "./billing-store";
 import { RECONCILE_LABEL, reconcileIssues, type ReconcileIssue } from "./billing-safety";
 import { safeError } from "./safe-log";
 import { sendDisabledAccountEmail } from "./mail";
@@ -141,7 +141,6 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
   if (!data) throw new Error("No account with that id.");
   const row = data as Row;
   if (patch.disabledAt && isAllowlistedAdminEmail(text(row.email))) throw new Error("Allowlisted administrators stay active.");
-  const current = await billingFor(admin, id);
   // The pending audit row is written before any side effect (Stripe cancellation, email, ban).
   return auditedAdminAction(
     admin,
@@ -150,14 +149,22 @@ export async function setHostedAccess(admin: AdminClient, actor: { id: string; e
     id,
     { plan: patch.plan ?? null, disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : null },
     async () => {
-      if (patch.disabledAt) await cancelSubscriptionsForDisable(current);
-      await saveBillingAccount(admin, id, {
-        plan: patch.plan ?? current?.plan ?? "none",
-        disabledAt: patch.disabledAt !== undefined ? patch.disabledAt : (current?.disabledAt ?? null),
-      });
-      if (patch.disabledAt !== undefined) {
-        const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
-        if (banned.error) throw new Error(banned.error.message);
+      const token = crypto.randomUUID();
+      if (!await claimCheckout(admin, id, token)) throw new Error("Another account operation is in progress. Retry shortly.");
+      try {
+        const current = await billingFor(admin, id);
+        if (current?.deletionState) throw new Error("Account deletion is in progress.");
+        if (patch.disabledAt) await cancelSubscriptionsForDisable(current);
+        await saveBillingAccount(admin, id, {
+          plan: patch.plan,
+          disabledAt: patch.disabledAt,
+        });
+        if (patch.disabledAt !== undefined) {
+          const banned = await admin.auth.admin.updateUserById(id, { ban_duration: patch.disabledAt ? "876000h" : "none" });
+          if (banned.error) throw new Error(banned.error.message);
+        }
+      } finally {
+        await releaseCheckout(admin, id, token).catch((error) => safeError("admin access lease", error));
       }
       if (patch.disabledAt) {
         try {
@@ -438,7 +445,7 @@ export async function actAsUser(admin: SupabaseClient, userId: string, op: strin
         sleep_quality: l.sleepQuality,
         weight_kg: l.weightKg,
         // An admin's edit is treated as manual, so a later health import cannot replace it.
-        weight_source: l.weightKg == null ? null : "manual",
+        weight_source: l.weightKg === undefined ? undefined : l.weightKg === null ? null : "manual",
         readiness: l.readiness,
         updated_at: new Date().toISOString(),
       })

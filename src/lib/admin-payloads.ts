@@ -49,7 +49,7 @@ const daily = z.object({
   sleepQuality: num(1, 5).nullable(),
   weightKg: num(20, 700).nullable(),
   readiness,
-});
+}).partial().required({ date: true });
 
 const setLog = z.object({
   id,

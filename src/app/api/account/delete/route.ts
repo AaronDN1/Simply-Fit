@@ -1,3 +1,4 @@
+import { actionLimit } from "@/lib/action-limit";
 import { NextResponse } from "next/server";
 import { isCrossSiteCookieSession, isCrossSiteWrite } from "@/lib/origin";
 import { accountDeletionPlan } from "@/lib/account-delete";
@@ -35,6 +36,8 @@ export async function POST(req: Request) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ error: "Account deletion isn't configured on this server yet." }, { status: 501 });
 
+  const limited = await actionLimit(admin, auth.user.id, "delete");
+  if (limited) return limited;
   const userId = auth.user.id;
   const lease = crypto.randomUUID();
   let claimed = false;

@@ -1,3 +1,4 @@
+import { readImpersonation } from "./impersonation";
 import { ANALYTICS_CHOICE_COOKIE, readAnalyticsChoice, type AnalyticsChoice, type AnalyticsEvent } from "./analytics-consent";
 
 const CHOICE_CHANGED = "sf:analytics-choice";
@@ -51,7 +52,8 @@ async function loadPostHog() {
   return posthogImport;
 }
 
-function stopBrowserAnalytics() {
+export function stopBrowserAnalytics() {
+  ++syncVersion;
   browserAnalyticsEnabled = false;
   posthog?.opt_out_capturing();
   clearLegacyAnalyticsStorage();
@@ -60,7 +62,7 @@ function stopBrowserAnalytics() {
 /** Reconcile the SDK with the cookie choice and the server's account/age eligibility decision. */
 export async function syncBrowserAnalytics() {
   const version = ++syncVersion;
-  if (browserAnalyticsChoice() !== "all") {
+  if (readImpersonation() || browserAnalyticsChoice() !== "all") {
     stopBrowserAnalytics();
     return;
   }
@@ -115,7 +117,7 @@ export async function syncBrowserAnalytics() {
 
 /** Page URLs are stripped of query strings and hashes before leaving the browser. */
 export function captureBrowserPageview(url: string) {
-  if (!browserAnalyticsEnabled || !posthog) return;
+  if (readImpersonation() || !browserAnalyticsEnabled || !posthog || browserAnalyticsChoice() !== "all") return;
   posthog.capture("$pageview", {
     $current_url: safePageUrl(url),
     $referrer: document.referrer ? safePageUrl(document.referrer) : undefined,
@@ -127,7 +129,7 @@ export function captureBrowserPageview(url: string) {
 /** The server checks account eligibility. No feature waits on analytics. */
 export function captureAnalytics(event: AnalyticsEvent) {
   try {
-    if (browserAnalyticsChoice() !== "all") return;
+    if (readImpersonation() || browserAnalyticsChoice() !== "all") return;
     void fetch("/api/analytics", {
       method: "POST",
       body: event,
@@ -166,6 +168,7 @@ export function clearLegacyAnalyticsStorage() {
 }
 
 export function clearAnalyticsPreference() {
+  stopBrowserAnalytics();
   try {
     document.cookie = `${ANALYTICS_CHOICE_COOKIE}=; Path=/; Max-Age=0`;
     window.dispatchEvent(new Event(CHOICE_CHANGED));

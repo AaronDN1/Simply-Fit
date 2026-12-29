@@ -18,14 +18,15 @@ export async function GET(req: Request) {
   if (admin && SUPABASE_URL && SUPABASE_ANON_KEY) {
     try {
       const signal = AbortSignal.timeout(3_000);
-      const [auth, schema, budget] = await Promise.all([
+      const [auth, schema, budget, access] = await Promise.all([
         fetch(new URL("/auth/v1/health", SUPABASE_URL), { headers: { apikey: SUPABASE_ANON_KEY }, signal, cache: "no-store" }),
         admin.from("billing_accounts").select("deletion_state", { head: true }).limit(1).abortSignal(signal),
         admin.rpc("reserve_ai_provider_for_user", {
           p_user: "00000000-0000-0000-0000-000000000000", p_period: "", p_units: 0, p_monthly_limit: 0, p_daily_limit: 0,
         }).abortSignal(signal),
+        admin.rpc("account_enabled").abortSignal(signal),
       ]);
-      ok = auth.ok && !schema.error && !budget.error && budget.data === "daily_limit";
+      ok = !access.error && auth.ok && !schema.error && !budget.error && budget.data === "daily_limit";
     } catch {
       // Monitoring only needs readiness status, never connection details.
     }

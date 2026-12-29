@@ -15,14 +15,14 @@ import { dayForDate, exerciseHistory, syncRotation, trainedExercises } from "@/l
 import { displayWeight } from "@/lib/units";
 import { workoutCompletion } from "@/lib/stats";
 import { addDays, cn, formatDay, todayISO, WEEKDAYS, weekdayIndex } from "@/lib/utils";
-import { useLaunchFeatures } from "@/components/providers";
+import { useAiAccess } from "@/components/app/use-ai-access";
 import { useToast } from "@/components/ui/toast";
 
 type Tab = "today" | "split" | "history";
 
 export default function TrainingPage() {
-  const { data, mode, updateProfile } = useStore();
-  const { hostedAi } = useLaunchFeatures();
+  const { data, updateProfile } = useStore();
+  const { enabled } = useAiAccess();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>("today");
   const [todayAi, setTodayAi] = useState(false);
@@ -67,7 +67,7 @@ export default function TrainingPage() {
               <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-muted">Today&apos;s training</p>
               <p className="mt-1 text-[14px] text-ink-soft">{formatDay(date, { weekday: "long", month: "long", day: "numeric" })}</p>
             </div>
-            {(mode === "demo" || hostedAi) && split && (
+            {enabled && split && (
               <Button variant="quiet" size="sm" onClick={() => setTodayAi(true)}>
                 <Sparkles className="size-3.5" /> Adjust with AI
               </Button>

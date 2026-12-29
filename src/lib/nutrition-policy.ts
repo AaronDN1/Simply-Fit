@@ -4,8 +4,8 @@
  *
  * The numbers and their sources are in docs/launch-hardening/nutrition-thresholds.md.
  * Policy in one paragraph: the plan is calculated exactly, then limits are applied in the open.
- * 1,200 kcal (women) and 1,500 kcal (men) are warning lines, not floors. 800 kcal is the lowest
- * plan Simply Fit sets for an adult. Ages 16 and 17 keep hard limits. Logging food is never limited.
+ * Adult plans use the lower of the warning line and maintenance, with an absolute minimum.
+ * Under-18 plans stay at or above maintenance. Logging food is never limited.
  */
 import type { Intake, Plan, Settings } from "./types";
 import { formatRate } from "./units";

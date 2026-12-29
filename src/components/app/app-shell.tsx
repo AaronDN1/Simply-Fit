@@ -7,6 +7,7 @@ import { Activity, CalendarCheck, Dumbbell, LineChart, LogOut, Settings, Shield,
 import { Logo, LogoMark } from "@/components/logo";
 import { ThemeSwitch } from "@/components/theme";
 import { useStore } from "@/lib/store";
+import { useToast } from "@/components/ui/toast";
 import { signOut } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
@@ -32,10 +33,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data, mode, actor, impersonating } = useStore();
   const showAdmin = Boolean(actor?.isAdmin);
+  const toast = useToast();
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
 
   async function logout() {
-    await signOut();
+    try { await signOut(); } catch { toast("Sign-out failed. Please try again.", "error"); return; }
     router.replace("/");
     router.refresh();
   }

@@ -4,6 +4,7 @@ import type { CardioEntry, DailyLog, FoodEntry, Profile, Snapshot, WorkoutLog } 
 /** Persistence boundary. The store keeps state in memory and writes through one of these. */
 export interface DataAdapter {
   load(): Promise<Snapshot>;
+  loadFoodDay?(date: string): Promise<FoodEntry[]>;
   /** Writes the changed columns. Returns the stored `updated_at`, or the previous one when nothing changed. */
   saveProfile(previous: Profile, next: Profile, fields: ProfileField[]): Promise<string | null>;
   upsertFood(entry: FoodEntry): Promise<void>;

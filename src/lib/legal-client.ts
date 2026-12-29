@@ -1,6 +1,6 @@
 "use client";
 
-import { LEGAL_DOCS, PENDING_LEGAL_COOKIE, pendingLegalNow, type PendingLegal, type RequiredLegal } from "./legal";
+import { LEGAL_DOCS, pendingLegalNow, type PendingLegal, type RequiredLegal } from "./legal";
 
 /** Asks the server which document versions are required. Null when it can't be reached. */
 export async function fetchRequiredLegal(): Promise<RequiredLegal | null> {
@@ -24,10 +24,4 @@ export async function fetchRequiredLegal(): Promise<RequiredLegal | null> {
 export async function currentPendingLegal(): Promise<PendingLegal | null> {
   const required = await fetchRequiredLegal();
   return required ? pendingLegalNow(required) : null;
-}
-
-/** Google leaves the site and comes back, so the signup acceptance rides in a short-lived cookie. */
-export function stashPendingLegal(pending: PendingLegal | null) {
-  if (!pending) return;
-  document.cookie = `${PENDING_LEGAL_COOKIE}=${encodeURIComponent(JSON.stringify(pending))}; Max-Age=3600; Path=/; SameSite=Lax`;
 }

@@ -79,7 +79,7 @@ export function maintenanceFrom(b: EnergyBreakdown) {
 
 /**
  * Lowest calorie target a plan can use for an adult. Below this a diet needs medical supervision.
- * The 1,200 and 1,500 kcal lines are warnings on top of this, not floors.
+ * Adult targets also respect the sex-specific floor up to maintenance.
  */
 export const MIN_CALORIES = SUPERVISION_KCAL;
 /** Highest calorie target a plan can use. A sanity bound; no screen reaches it. */
@@ -431,7 +431,7 @@ interface BuildOptions {
   units?: Settings["units"];
   /**
    * The person chose these levers on My plan, or this is a saved plan being re-read.
-   * Adults may then go below their warning line, down to the 800 kcal supervision line, with warnings.
+   * Chosen plans retain the hard calorie floor but may differ from the recommended macros.
    * Without it the plan is a recommendation and stays at or above the warning line.
    */
   chosen?: boolean;
@@ -646,7 +646,7 @@ export function applyMacroTargets(intake: Intake, plan: Plan, macros: MacroTarge
   const rateText = formatRate(next.levers.weeklyRateKg, u);
   const note = limitNote(calculation, calorieTarget, weeklyRateKg, intake, u);
   next.explanation = [
-    ...plan.explanation.filter((line) => !line.startsWith("Macros are manually set") && !line.includes("works out to")),
+    ...plan.explanation.filter((line) => !/^(Macros are manually set|Eating |Protein is set at )/.test(line) && !line.includes("works out to")),
     `Macros are manually set to ${next.proteinG} g protein, ${next.carbsG} g carbs, and ${next.fatG} g fat (${calorieTarget.toLocaleString()} kcal). That implies a pace of ${rateText} at your current activity and maintenance estimate.`,
     ...(note ? [note] : []),
   ];

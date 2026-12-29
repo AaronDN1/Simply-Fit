@@ -127,6 +127,7 @@ test("a new user at 16 can onboard, log a day, export their account, and delete 
   expect(exported.status()).toBe(200);
   expect(exported.headers()["cache-control"]).toContain("no-store");
   const data = await exported.json();
+  expect(data.complete).toBe(true);
   expect(data.profile).toMatchObject({ intake: { age: 16, bodyConfirmed: true }, settings: { access: { plan: "free" } } });
   expect(data.profile.plan.levers.weeklyRateKg).toBeGreaterThanOrEqual(0);
   expect(data.foods).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Test oats" })]));

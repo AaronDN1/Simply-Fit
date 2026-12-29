@@ -1,3 +1,4 @@
+vi.mock("@/lib/action-limit", () => ({ actionLimit: async () => null }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

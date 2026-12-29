@@ -1,8 +1,9 @@
 "use client";
 
-import { accessToken } from "./auth";
+import { accessToken, assertNotImpersonating } from "./auth";
 
 export async function apiPost<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
+  if (path.startsWith("/api/ai/")) assertNotImpersonating();
   const token = await accessToken();
   let res: Response;
   try {

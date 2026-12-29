@@ -17,11 +17,11 @@ import type { PlannedExercise, Split, WorkoutDay } from "@/lib/types";
 import { BASIC_TEMPLATES, EXERCISES, dayForDate, plannedFrom, recommendedSplit, rotationSummary, syncRotation, templateSplit, TOOLS_FOR } from "@/lib/workouts";
 import { cn, formatDay, uid, weekdayIndex, todayISO, WEEKDAYS } from "@/lib/utils";
 import { stopRecurringWorkoutMove } from "@/lib/weekly-review";
-import { useLaunchFeatures } from "@/components/providers";
+import { useAiAccess } from "@/components/app/use-ai-access";
 
 export function SplitEditor() {
-  const { data, mode, updateProfile } = useStore();
-  const { hostedAi } = useLaunchFeatures();
+  const { data, updateProfile } = useStore();
+  const { enabled } = useAiAccess();
   const toast = useToast();
   const intake = data.profile.intake!;
   const liftingDays = data.profile.plan!.levers.liftingDays;
@@ -86,7 +86,7 @@ export function SplitEditor() {
           <Button variant="secondary" size="sm" onClick={() => setSplit(recommendedSplit(intake, data.profile.plan!.levers.liftingDays))}>
             <RotateCcw className="size-3.5" /> Recommended
           </Button>
-          {(mode === "demo" || hostedAi) && <Button variant="quiet" size="sm" onClick={() => setAi(true)}>
+          {enabled && <Button variant="quiet" size="sm" onClick={() => setAi(true)}>
             <Sparkles className="size-3.5" /> Build or revise with AI
           </Button>}
         </div>
@@ -327,6 +327,7 @@ function ExercisePicker({ open, onClose, onPick, equipment }: { open: boolean; o
 
 export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolean; onClose: () => void; current: Split; onApply: (s: Split) => Promise<void> | void }) {
   const { data, mode } = useStore();
+  const { enabled, attachmentsAllowed } = useAiAccess();
   const toast = useToast();
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
@@ -339,7 +340,7 @@ export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolea
   const cloud = mode !== "demo";
 
   async function ask() {
-    if (loading) return;
+    if (loading || !enabled) return;
     if (!cloud && attachments.length) {
       toast("Photos and voice notes need the signed-in app. The browser demo can't send them.", "error");
       return;
@@ -382,7 +383,7 @@ export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolea
 
   return (
     <Sheet
-      open={open}
+      open={open && enabled}
       onClose={() => {
         onClose();
         setResult(null);
@@ -406,7 +407,7 @@ export function AiSplitSheet({ open, onClose, current, onApply }: { open: boolea
           </div>
         )}
         <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={messages.length ? "Ask a follow-up, like “Can you detail today's exercises?”" : "e.g. 4 days a week, 45 minutes max, more focus on legs. I only have dumbbells on Fridays."} rows={3} />
-          {cloud && <AiInputTools attachments={attachments} onChange={setAttachments} disabled={loading} />}
+          {attachmentsAllowed && <AiInputTools attachments={attachments} onChange={setAttachments} disabled={loading} />}
           <p className="text-[12px] leading-relaxed text-muted">
             {mode === "demo" ? "This browser demo does not send your request to OpenAI." : "Your request, attachments, and relevant profile and training details go to OpenAI to build a draft."}{" "}
             <Link href="/settings" className="font-medium text-ink underline-offset-4 hover:underline">

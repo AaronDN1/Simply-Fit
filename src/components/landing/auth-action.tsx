@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 
 /** Null until the session check finishes, so the marketing page doesn't flash the wrong button. */
 export function useLandingSession() {
@@ -12,7 +12,7 @@ export function useLandingSession() {
 
   useEffect(() => {
     let active = true;
-    getCurrentUser().then((user) => {
+    getSessionUser().then((user) => {
       if (active) setSignedIn(Boolean(user));
     });
     return () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { changedProfileFields, newerStamp, ProfileConflictError, revertProfileFields } from "./profile-save";
+import { changedProfileFields, newerStamp, ProfileConflictError } from "./profile-save";
 import { defaultSettings, type CardioEntry, type DailyLog, type FoodEntry, type Profile, type Snapshot, type WorkoutLog } from "./types";
 import { ageBlockMessage, isEligibleAge } from "./legal";
 import type { DataAdapter } from "./data/adapter";
@@ -10,9 +10,11 @@ import { createSupabaseAdapter } from "./data/supabase";
 import { getSupabaseBrowser } from "./supabase/client";
 import { authMode, getCurrentUser, getSessionUser, type AuthUser } from "./auth";
 import { buildDemoSnapshot } from "./data/seed";
-import { writeImpersonation, type ImpersonationTarget } from "./impersonation";
+import { readImpersonation, writeImpersonation, type ImpersonationTarget } from "./impersonation";
 import { createAdminActAdapter } from "./data/admin-remote";
 import { dailyWeightPatch, type DeviceWeightSource } from "./weight-source";
+import { WriteQueue } from "./write-queue";
+import { clearAnalyticsPreference, stopBrowserAnalytics, syncBrowserAnalytics } from "./analytics-browser";
 import { applyCurrentCalorieFloor } from "./plan";
 
 type Status = "loading" | "signed_out" | "ready" | "error";
@@ -28,6 +30,7 @@ interface StoreValue {
   impersonating: boolean;
   data: Snapshot;
   updateProfile: (patch: Partial<Profile> | ((p: Profile) => Partial<Profile>)) => Promise<void>;
+  loadFoodDay: (date: string) => Promise<void>;
   saveFood: (e: FoodEntry) => Promise<void>;
   saveFoods: (entries: FoodEntry[]) => Promise<void>;
   deleteFood: (id: string) => Promise<void>;
@@ -69,17 +72,6 @@ function assertHealthAge(profile: Profile) {
   if (!isEligibleAge(profile.intake?.age)) throw new Error(ageBlockMessage());
 }
 
-function restoreById<T extends { id: string }>(current: T[], previous: T[], ids: string[]) {
-  const wanted = new Set(ids);
-  return [...current.filter((item) => !wanted.has(item.id)), ...previous.filter((item) => wanted.has(item.id))];
-}
-
-function restoreDaily(current: DailyLog[], previous: DailyLog[], date: string) {
-  const prior = previous.find((entry) => entry.date === date);
-  const rest = current.filter((entry) => entry.date !== date);
-  return prior ? [...rest, prior] : rest;
-}
-
 export function emptyDaily(date: string): DailyLog {
   return { date, steps: null, stepsSource: null, sleepHours: null, sleepQuality: null, weightKg: null, readiness: null };
 }
@@ -93,13 +85,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Snapshot>(EMPTY);
   const adapter = useRef<DataAdapter | null>(null);
   const dataRef = useRef(data);
-  dataRef.current = data;
+  const queue = useRef<WriteQueue<Snapshot> | null>(null);
+  const generation = useRef(0);
+  const actorId = useRef<string | null>(null);
+  const revision = useRef(0);
+  const reset = useCallback(() => {
+    generation.current++;
+    actorId.current = null;
+    adapter.current = null;
+    queue.current = null;
+    dataRef.current = EMPTY;
+    setData(EMPTY);
+    setUser(null);
+    setActor(null);
+    setImpersonating(false);
+    setStatus("loading");
+    stopBrowserAnalytics();
+  }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (startingImpersonation = false) => {
+    const request = ++generation.current;
     try {
       const session = await getSessionUser();
-      setActor(session);
+      if (request !== generation.current) return;
       if (!session) {
+        reset();
         writeImpersonation(null);
         setUser(null);
         setImpersonating(false);
@@ -107,31 +117,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setStatus("signed_out");
         return;
       }
-      const viewing = await getCurrentUser();
-      const asSomeoneElse = Boolean(viewing && viewing.id !== session.id && session.isAdmin);
-      setUser(viewing);
-      setImpersonating(asSomeoneElse);
+      const viewing = getCurrentUser(session) ?? session;
+      const asSomeoneElse = viewing.id !== session.id;
       const sb = getSupabaseBrowser();
-      adapter.current = asSomeoneElse && viewing && sb ? createAdminActAdapter(viewing.id) : sb ? createSupabaseAdapter(sb, viewing ?? session) : createLocalAdapter(viewing ?? session);
-      let snap = await adapter.current.load();
-      const claimKey = "sf-billing-claim";
-      if (!asSomeoneElse && sb && !snap.profile.settings.billing?.customerId && sessionStorage.getItem(claimKey) !== "1") {
+      const source = asSomeoneElse && sb ? createAdminActAdapter(viewing.id) : sb ? createSupabaseAdapter(sb, viewing) : createLocalAdapter(viewing);
+      await queue.current?.idle;
+      if (request !== generation.current) return;
+      const start = revision.current;
+      let snap = await source.load();
+      if (request !== generation.current) return;
+      const claimKey = "sf-billing-claim:" + session.id;
+      if (!asSomeoneElse && sb && !snap.profile.settings.access?.disabledAt && !snap.profile.settings.billing?.customerId && sessionStorage.getItem(claimKey) !== "1") {
         sessionStorage.setItem(claimKey, "1");
         const claim = await fetch("/api/billing/claim", { method: "POST" }).then((res) => res.json().catch(() => null)).catch(() => null);
-        if (claim && typeof claim === "object" && "attached" in claim && claim.attached) snap = await adapter.current.load();
+        if (claim && typeof claim === "object" && "attached" in claim && claim.attached) snap = await source.load();
       }
+      if (request !== generation.current || start !== revision.current) return;
+      if (snap.profile.id !== viewing.id) throw new Error("Account changed. Reload to continue.");
+      actorId.current = session.id;
+      setActor(session);
+      setUser(viewing);
+      setImpersonating(asSomeoneElse);
+      adapter.current = source;
       const { profile } = snap;
       if (profile.plan && profile.intake) {
         snap = { ...snap, profile: { ...profile, plan: applyCurrentCalorieFloor(profile.intake, profile.plan, profile.settings.units) } };
       }
+      queue.current = new WriteQueue(snap, (value) => {
+        if (adapter.current !== source) return;
+        dataRef.current = value;
+        setData(value);
+      });
+      dataRef.current = snap;
       setData(snap);
+      setError(null);
+      if (!asSomeoneElse && sb) void syncBrowserAnalytics();
       setStatus("ready");
     } catch (e) {
+      if (request !== generation.current) return;
+      if (readImpersonation()) {
+        writeImpersonation(null);
+        reset();
+        if (startingImpersonation) throw e;
+      }
       const message = e instanceof Error ? e.message : "Something went wrong loading your data.";
       setError(message.includes("<html") || message.includes("<!DOCTYPE") ? "Couldn't reach your account. Check the connection and try again." : message);
       setStatus("error");
     }
-  }, []);
+  }, [reset]);
 
   useEffect(() => {
     let alive = true;
@@ -144,35 +177,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
     // Defer past the auth lock. Calling load() inside this callback deadlocks getSession/getUser and the screen stays on the logo.
-    const { data: sub } = sb.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT" || event === "SIGNED_IN") setTimeout(run, 0);
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        reset();
+        clearAnalyticsPreference();
+        writeImpersonation(null);
+        setStatus("signed_out");
+      } else if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+        if (session?.user.id !== actorId.current) {
+          reset();
+          setTimeout(run, 0);
+        } else if (event === "USER_UPDATED") setTimeout(run, 0);
+      }
     });
     return () => {
       alive = false;
       sub.subscription.unsubscribe();
     };
-  }, [load]);
+  }, [load, reset]);
 
-  /** Optimistic update + write-through. A failed save restores only the records that save changed. */
+  const reload = useCallback(() => load(), [load]);
   const mutate = useCallback(async (
     next: (s: Snapshot) => Snapshot,
     persist: (a: DataAdapter) => Promise<void>,
-    revert: (current: Snapshot, previous: Snapshot) => Snapshot,
   ) => {
-    const previous = dataRef.current;
-    const updated = next(previous);
-    dataRef.current = updated;
-    setData(updated);
-    if (!adapter.current) return;
-    try {
-      await persist(adapter.current);
-    } catch (e) {
-      const rolled = revert(dataRef.current, previous);
-      dataRef.current = rolled;
-      setData(rolled);
-      throw e instanceof Error ? e : new Error("Couldn't save that change.");
-    }
-  }, []);
+    const source = adapter.current;
+    if (!source || !queue.current || user?.id !== dataRef.current.profile.id || actor?.id !== actorId.current) throw new Error("Account changed. Reload to continue.");
+    revision.current++;
+    await queue.current.submit(next, () => {
+      if (source !== adapter.current) throw new Error("Account changed. Reload to continue.");
+      return persist(source);
+    });
+  }, [user?.id, actor?.id]);
 
   const value = useMemo<StoreValue>(() => {
     const upsert = <T extends { id: string }>(list: T[], item: T) => {
@@ -197,33 +233,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (reviewed !== nextProfile.plan) nextProfile.plan = patchObject.plan = reviewed;
         }
         const fields = changedProfileFields(before, nextProfile);
-        const applyPatch = (current: Profile) => ({ ...current, ...patchObject });
-        if (!fields.length) {
-          const profile = applyPatch(dataRef.current.profile);
-          dataRef.current = { ...dataRef.current, profile };
-          setData(dataRef.current);
-          return;
-        }
+        let stamp: string | null = null;
+        const owner = adapter.current;
+        if (patchObject.intake) stopBrowserAnalytics();
         try {
           await mutate(
-            (s) => ({ ...s, profile: applyPatch(s.profile) }),
+            (s) => ({ ...s, profile: {
+              ...s.profile, ...patchObject,
+              updatedAt: stamp ? newerStamp(s.profile.updatedAt, stamp) : s.profile.updatedAt,
+            } }),
             async (a) => {
-              const updatedAt = await a.saveProfile(before, nextProfile, fields);
-              if (!updatedAt) return;
-              const current = dataRef.current;
-              const profile = { ...current.profile, updatedAt: newerStamp(current.profile.updatedAt, updatedAt) };
-              dataRef.current = { ...current, profile };
-              setData(dataRef.current);
+              if (fields.length) stamp = await a.saveProfile(before, nextProfile, fields);
             },
-            (current, previous) => ({
-              ...current,
-              profile: revertProfileFields(
-                { ...current.profile, ...("email" in patchObject ? { email: previous.profile.email } : {}) },
-                previous.profile,
-                fields,
-              ),
-            }),
           );
+          if (patchObject.intake && !impersonating && owner === adapter.current) void syncBrowserAnalytics();
         } catch (e) {
           if (e instanceof ProfileConflictError) {
             try {
@@ -235,40 +258,47 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           throw e;
         }
       },
+      loadFoodDay: async (date) => {
+        const source = adapter.current;
+        if (!source?.loadFoodDay) return;
+        await queue.current?.idle;
+        const start = revision.current;
+        const entries = await source.loadFoodDay(date);
+        if (start !== revision.current) throw new Error("Data changed. Retry this day.");
+        if (source !== adapter.current) throw new Error("Account changed.");
+        await mutate(
+          (s) => ({ ...s, foods: [...s.foods.filter((f) => f.date !== date), ...entries] }),
+          async () => {},
+        );
+      },
       saveFood: (e) => {
         assertHealthAge(dataRef.current.profile);
         return mutate(
           (s) => ({ ...s, foods: upsert(s.foods, e) }),
           (a) => a.upsertFood(e),
-          (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, [e.id]) }),
         );
       },
       saveFoods: (entries) => {
         assertHealthAge(dataRef.current.profile);
-        const ids = entries.map((entry) => entry.id);
         return mutate(
           (s) => ({ ...s, foods: entries.reduce((foods, entry) => upsert(foods, entry), s.foods) }),
           (a) => a.saveFoods(entries),
-          (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, ids) }),
         );
       },
       deleteFood: (id) => mutate(
         (s) => ({ ...s, foods: s.foods.filter((f) => f.id !== id) }),
         (a) => a.deleteFood(id),
-        (current, previous) => ({ ...current, foods: restoreById(current.foods, previous.foods, [id]) }),
       ),
       saveCardio: (e) => {
         assertHealthAge(dataRef.current.profile);
         return mutate(
           (s) => ({ ...s, cardio: upsert(s.cardio, e) }),
           (a) => a.upsertCardio(e),
-          (current, previous) => ({ ...current, cardio: restoreById(current.cardio, previous.cardio, [e.id]) }),
         );
       },
       deleteCardio: (id) => mutate(
         (s) => ({ ...s, cardio: s.cardio.filter((c) => c.id !== id) }),
         (a) => a.deleteCardio(id),
-        (current, previous) => ({ ...current, cardio: restoreById(current.cardio, previous.cardio, [id]) }),
       ),
       saveDaily: async (date, patch, opts) => {
         assertHealthAge(dataRef.current.profile);
@@ -276,9 +306,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const changes = dailyWeightPatch(cur, patch, opts?.weightSource);
         const log = { ...cur, ...changes, date };
         await mutate(
-          (s) => ({ ...s, daily: s.daily.some((d) => d.date === date) ? s.daily.map((d) => (d.date === date ? log : d)) : [...s.daily, log] }),
+          (s) => ({ ...s, daily: s.daily.some((d) => d.date === date) ? s.daily.map((d) => (d.date === date ? { ...d, ...changes } : d)) : [...s.daily, { ...emptyDaily(date), ...changes }] }),
           (a) => a.upsertDaily(log, changes),
-          (current, previous) => ({ ...current, daily: restoreDaily(current.daily, previous.daily, date) }),
         );
       },
       saveWorkout: (log) => {
@@ -286,18 +315,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return mutate(
           (s) => ({ ...s, workouts: upsert(s.workouts, log) }),
           (a) => a.upsertWorkout(log),
-          (current, previous) => ({ ...current, workouts: restoreById(current.workouts, previous.workouts, [log.id]) }),
         );
       },
       deleteWorkout: (id) => mutate(
         (s) => ({ ...s, workouts: s.workouts.filter((w) => w.id !== id) }),
         (a) => a.deleteWorkout(id),
-        (current, previous) => ({ ...current, workouts: restoreById(current.workouts, previous.workouts, [id]) }),
       ),
       clearData: () => mutate(
         (s) => ({ ...s, foods: [], cardio: [], daily: [], workouts: [] }),
         (a) => a.clearAll(),
-        (current, previous) => ({ ...current, foods: previous.foods, cardio: previous.cardio, daily: previous.daily, workouts: previous.workouts }),
       ),
       loadDemoData: async () => {
         if (!user || authMode !== "demo") return;
@@ -305,14 +331,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         writeLocalSnapshot(snap);
         await load();
       },
-      reload: load,
+      reload,
       beginImpersonation: async (target) => {
         const session = await getSessionUser();
         if (!session || !session.isAdmin) throw new Error("Not allowed.");
         if (session.id === target.id) throw new Error("You're already signed in as this account.");
+        await queue.current?.idle;
+        reset();
         writeImpersonation(target);
         try {
-          await load();
+          await load(true);
         } catch (e) {
           writeImpersonation(null);
           await load();
@@ -320,13 +348,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
       endImpersonation: async () => {
+        await queue.current?.idle;
+        reset();
         writeImpersonation(null);
         await load();
       },
     };
-  }, [status, error, user, actor, impersonating, data, mutate, load]);
+  }, [status, error, user, actor, impersonating, data, mutate, load, reload, reset]);
 
-  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+  return <StoreContext.Provider key={user?.id} value={value}>{children}</StoreContext.Provider>;
 }
 
 export function useStore() {

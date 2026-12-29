@@ -36,6 +36,12 @@ function text(plan: { explanation: string[]; warnings: string[] }) {
 }
 
 describe("plan safety", () => {
+  it("replaces obsolete macro and pace explanations on manual edits", () => {
+    const body = intake({});
+    const plan = applyMacroTargets(body, generatePlan(body), { proteinG: 116, carbsG: 200, fatG: 50 });
+    expect(plan.explanation.join(" ")).not.toMatch(/Protein is set at|Eating /);
+    expect(plan.explanation.join(" ")).toContain("116 g protein");
+  });
   it("keeps a 16-year-old at the guideline floor without a muscle-protection claim", () => {
     const plan = generatePlan(intake({ age: 16, sex: "female", heightCm: 150, weightKg: 45, goalWeightKg: 42 }));
     // The guideline floor never rises above maintenance, so a very small teen holds weight instead of gaining.

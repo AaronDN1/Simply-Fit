@@ -13,7 +13,7 @@ import { mealForTime, type EstimateItem, type EstimateResult } from "@/lib/foods
 import type { Meal, SavedMeal } from "@/lib/types";
 import { cn, todayISO, uid } from "@/lib/utils";
 import { AI_NOTICE_COPY } from "@/lib/legal";
-import { useLaunchFeatures } from "@/components/providers";
+import { useAiAccess } from "@/components/app/use-ai-access";
 import { readAccess } from "@/lib/admin";
 import { savedMealCapMessage } from "@/lib/plan-limits";
 import Link from "next/link";
@@ -47,7 +47,7 @@ export const MEAL_LABEL: Record<Meal, string> = { breakfast: "Breakfast", lunch:
 
 export function NutritionChat({ date = todayISO(), remaining, onManual }: { date?: string; remaining: number; onManual: () => void }) {
   const { data, mode, saveFoods, updateProfile } = useStore();
-  const { hostedAi } = useLaunchFeatures();
+  const { enabled, attachmentsAllowed } = useAiAccess();
   const toast = useToast();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -192,7 +192,7 @@ export function NutritionChat({ date = todayISO(), remaining, onManual }: { date
 
   const empty = messages.length === 0 && !logged;
 
-  if (cloud && !hostedAi) {
+  if (!enabled) {
     return (
       <div className="space-y-3 p-5">
         <p className="font-semibold">Log a meal</p>
@@ -307,7 +307,7 @@ export function NutritionChat({ date = todayISO(), remaining, onManual }: { date
             aria-label="Describe what you ate"
             className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[15px] outline-none placeholder:text-faint"
           />
-          {cloud && (
+          {attachmentsAllowed && (
             <div className="absolute -translate-y-11">
               <AiInputTools attachments={attachments} onChange={setAttachments} disabled={thinking} />
             </div>

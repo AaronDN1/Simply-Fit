@@ -91,8 +91,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
 }
 
 /** The account the app should load. An allowlisted admin may be viewing someone else. */
-export async function getCurrentUser(): Promise<AuthUser | null> {
-  const session = await getSessionUser();
+export function getCurrentUser(session: AuthUser | null): AuthUser | null {
   if (!session) return null;
   const impersonating = readImpersonation();
   if (!impersonating) return session;
@@ -121,8 +120,8 @@ export function setDemoDisabled(id: string, disabledAt: string | null) {
   writeAccounts(accounts);
 }
 
-function assertNotImpersonating() {
-  if (readImpersonation()) throw new Error("End impersonation before changing sign-in details.");
+export function assertNotImpersonating() {
+  if (readImpersonation()) throw new Error("End impersonation before using your account controls.");
 }
 
 export async function signUpWithEmail(email: string, password: string, name: string, next = "/onboarding", legal: PendingLegal | null = null) {
@@ -226,6 +225,7 @@ export async function linkedProviders(): Promise<string[]> {
 }
 
 export async function linkGoogle() {
+  assertNotImpersonating();
   const sb = getSupabaseBrowser();
   if (!sb) throw new Error("Connecting Google needs Supabase to be configured.");
   const { error } = await sb.auth.linkIdentity({ provider: "google", options: { redirectTo: `${siteUrl()}/auth/callback?next=/settings` } });
@@ -233,13 +233,17 @@ export async function linkGoogle() {
 }
 
 export async function signOut() {
-  writeImpersonation(null);
   const sb = getSupabaseBrowser();
-  if (sb) await sb.auth.signOut();
+  clearAnalyticsPreference();
+  if (sb) {
+    const { error } = await sb.auth.signOut();
+    if (error) throw new Error("Could not sign out. Please retry.");
+  }
   else {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
   }
+  writeImpersonation(null);
 }
 
 export async function accessToken() {

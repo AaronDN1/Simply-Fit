@@ -15,8 +15,6 @@ import { safeError } from "@/lib/safe-log";
 let client: OpenAI | null = null;
 
 let posthog: PostHog | null = null;
-/** No conversation id exists, so one server process is one AI Observability session. */
-const AI_SESSION_ID = crypto.randomUUID();
 const traces = new WeakMap<object, { posthogTraceId: string; posthogProperties: Record<string, string> }>();
 
 /**
@@ -42,7 +40,7 @@ function observedOpenAI(req: Request) {
     // Outside a request there is nothing to flush after.
   }
   const observed = new PostHogOpenAI({ apiKey, timeout: 25_000, maxRetries: 0, posthog: ph });
-  traces.set(observed, { posthogTraceId: crypto.randomUUID(), posthogProperties: { $ai_session_id: AI_SESSION_ID } });
+  traces.set(observed, { posthogTraceId: crypto.randomUUID(), posthogProperties: { $ai_session_id: crypto.randomUUID() } });
   return observed;
 }
 
